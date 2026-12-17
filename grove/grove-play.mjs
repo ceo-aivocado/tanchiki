@@ -1,5 +1,6 @@
 import {tankLevel,RANKS,TWIN_GUN,projectilePose,usesLauncher,weaponCooldown} from '../hybrid-state.mjs?v=grove-17'
 import * as T from '../vendor/three.module.js'
+import {GLTFLoader} from '../vendor/gltf/GLTFLoader.js'
 import {landscape,loadArt,enamel,projectileModel,surfaceFinish} from './grove-land.mjs?v=11'
 
 const size=74, depth=size*Math.sin(Math.PI*57/180), X=x=>836+x*size,Y=z=>470.5+z*depth
@@ -167,7 +168,7 @@ function underCanopy(material,terrain){
    #include <opaque_fragment>`)
  }
 }
-function equip(units,views,file,terrain){
+function equip(units,views,file,terrain,armor){
  const canvas=document.createElement('canvas');canvas.width=canvas.height=64
  const ctx=canvas.getContext('2d'),g=ctx.createRadialGradient(32,32,5,32,32,32)
  g.addColorStop(0,'#142217d0');g.addColorStop(.6,'#162112a0');g.addColorStop(1,'#16211200')
@@ -197,7 +198,7 @@ function equip(units,views,file,terrain){
    if(!group.children.length)throw Error('Не найдена часть модели '+part)
    ;(part==='lower'?v.body:v.turret).add(group)
   }
-  if(u.kind==='tank')installRanks(v,u.team,terrain)
+  if(u.kind==='tank')installRanks(v,u.team,terrain,armor)
  }
 }
 // Keep the rotating assembly separate. Static fittings are baked into a
@@ -278,108 +279,39 @@ function starShape(r){
   return [Math.sin(a)*d,Math.cos(a)*d]
  })
 }
-function rankGear(team,level,terrain){
- const heavy=level===3,[hue,light,deep]=livery(team)
- const chassis=foundry('rank-hull-'+team+'-'+level,({block:B,drum:D})=>{
-  for(const side of [-1,1]){
-   const x=side*(heavy?.341:.32)
-   // Slotted, segmented side skirts with a small exposed strip of tread.
-   B(deep,x,.315,-.008,heavy?.163:.13,.114,.734,.12)
-   const n=heavy?4:3
-   for(let i=0;i<n;i++){
-    const z=-.35+(i+.5)*.70/n
-    B(hue,x,.38,z,heavy?.17:.133,.085,.70/n-.009,.14,0,.008)
-    B(light,x+side*.054,.423,z,.014,.008,.70/n-.05,.15)
-    D(i===0?brass:rivet,x-side*.029,.425,z-.043,.014,.009,.014,0,0,6)
-   }
-   B(heavy?brass:ivory,x,.425,.26,heavy?.15:.12,.012,.043,.05)
-   if(heavy){
-    B(boot,side*.185,.371,-.371,.165,.148,.152,.16)
-    for(let j=0;j<3;j++)B(gunmetal,side*.185,.454,-.42+j*.044,.126,.026,.019)
-    B(deep,side*.165,.234,.419,.345,.18,.104,.15,side*.14,.013,-.18)
-    B(rivet,side*.169,.311,.45,.311,.029,.046,.08,side*.14)
-   }
-   B(black,side*.235,.361,.375,.102,.071,.05)
-   B(amber,side*.235,.374,.401,.071,.037,.017)
+// Tripo UVs and worn enamel are baked on seven pieces. Keep the chassis,
+// the turret and the individual guns separate for turret rotation and recoil.
+function rankGear(team,level,terrain,armor){
+ function part(key){
+  const mesh=armor.getObjectByName(key+level).clone()
+  mesh.castShadow=mesh.receiveShadow=true
+  const mat=mesh.material=mesh.material.clone()
+  mat.customProgramCacheKey=()=>team?'guardRuby':'guardLagoon'
+  mat.onBeforeCompile=shader=>{
+   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+    vec3 c=diffuseColor.rgb;
+    float a=smoothstep(.34,.67,(min(c.b,c.g)-c.r)/max(.003,max(c.g,c.b)))*smoothstep(.012,.067,c.g);
+    vec3 paint=${team?'vec3(1.45*c.g,0.063*c.b+0.4*c.r,0.264*c.b+0.20*c.r)':'vec3(c.r*.90,c.g*1.12,c.b*1.29)'};
+    diffuseColor.rgb=mix(c,paint,a);`)
   }
- })
- const turret=foundry('rank-turret-'+team+'-'+level,({add,block:B,drum:D,plate})=>{
-  for(const side of [-1,1]){
-   const x=side*(heavy?.212:.19)
-   // Angular cheek armour and inset inspection covers.
-   B(deep,x,.472,.002,heavy?.166:.116,.162,.391,.21,side*-.055,.015)
-   B(hue,x,.544,.023,heavy?.16:.111,.102,.35,.19,side*-.07,.012)
-   B(light,x,.59,.03,heavy?.12:.075,.019,.252,.17)
-   B(heavy?brass:ivory,x,.603,.087,heavy?.115:.071,.012,.044)
-   if(heavy)B(brass,x,.604,.026,.11,.012,.025)
-   B(boot,side*.119,.504,-.223,.17,.134,.141,.18)
-   B(gunmetal,side*.119,.574,-.223,.145,.026,.121,.13)
-   for(let j=0;j<3;j++)B(black,side*.119,.588,-.262+j*.035,.114,.012,.018)
-   if(heavy){
-    B(hue,side*.101,.491,.188,.126,.157,.191,.21,side*.21,.018)
-    D(rivet,side*.107,.573,.196,.022,.012,.022,0,0,8)
-   }
-  }
-  if(heavy){
-   // A wide cast turret replaces the GLB upper section, including its original gun.
-   D(boot,0,.37,0,.229,.077,.216,0,0,16)
-   B(deep,0,.456,-.006,.483,.184,.452,.26,0,.023)
-   B(hue,0,.537,-.015,.443,.139,.409,.24,0,.032)
-   B(light,0,.598,-.009,.371,.024,.34,.31)
-   B(gunmetal,0,.46,.215,.459,.192,.12,.19,0,.012)
-   B(hue,0,.56,.19,.402,.045,.16,.17)
-   B(deep,0,.49,-.242,.23,.131,.081,.2)
-   for(let i=-2;i<=2;i++)B(boot,i*.037,.498,-.284,.017,.067,.013)
-   for(const side of [-1,1]){
-    D(boot,side*TWIN_GUN.offset,TWIN_GUN.height,.266,.116,.088,.11,Math.PI/2,0,12)
-    D(brass,side*TWIN_GUN.offset,.582,.224,.019,.01,.019,0,0,6)
-   }
-   B(gunmetal,0,.509,.284,.039,.122,.045)
-   B(amber,0,.527,.31,.02,.035,.01)
-  }
-  D(deep,0,.605,-.01,heavy?.159:.132,.043,heavy?.15:.126)
-  D(heavy?brass:light,0,.632,-.01,heavy?.143:.12,.018)
-  D(hue,0,.643,-.01,heavy?.12:.113,.014)
-  if(heavy)plate(0xffdc65,starShape(.104),0,.652,-.01,.009,-Math.PI/2)
-  else for(const z of [-.051,.023]){
-   plate(ivory,[[-.075,-.03],[0,.01],[.075,-.03],[.075,.007],[0,.047],[-.075,.007]],0,.653,z,.009,-Math.PI/2)
-  }
- })
- const gun=foundry('rank-gun-'+team+'-'+level,({add,drum:D})=>{
-  const band=(c,z,r,l)=>D(c,0,TWIN_GUN.height,z,r,l,r,Math.PI/2,0,16)
-  band(gunmetal,.274,heavy?.101:.087,.111)
-  band(hue,.361,heavy?.084:.069,.126)
-  band(heavy?brass:ivory,.409,heavy?.086:.072,.028)
-  band(gunmetal,.476,heavy?.068:.059,.103)
-  band(deep,.543,heavy?.09:.077,.061)
-  band(light,.568,heavy?.091:.079,.016)
-  const radius=heavy?.096:.082,lip=heavy?.018:.015,depth=heavy?.083:.055
-  band(gunmetal,.593,radius-.008,.044)
-  band(black,.616,radius-.033,.002)
-  // Face the inner wall inward so the bore stays open at oblique angles.
-  const bore=radius-2*lip-(heavy?.008:.004)
-  add(new T.CylinderGeometry(bore,bore,depth,20,1,true,0,-2*Math.PI),black,0,TWIN_GUN.height,.617+depth/2,Math.PI/2)
-  for(let i=0;i<(heavy?3:2);i++){
-   const ring=new T.TorusGeometry(radius-i*.004-lip,lip,6,20)
-   add(ring,i===1?deep:gunmetal,0,TWIN_GUN.height,.626+lip*1.83*i)
-  }
- })
- for(const mesh of [chassis,turret,gun])underCanopy(mesh.material,terrain)
- const barrels=heavy?[gun,gun.clone()]:[gun]
+  underCanopy(mat,terrain)
+  return mesh
+ }
+ const chassis=part('hull'),turret=part('head'),heavy=level===3
+ const barrels=heavy?[part('left'),part('right')]:[part('left')]
  for(const [i,mesh] of barrels.entries()){
-  mesh.position.x=heavy?(i?1:-1)*TWIN_GUN.offset:0
   turret.add(mesh)
   if(heavy){
    const spark=glow(0xffcc51,.52)
-   spark.position.set(0,TWIN_GUN.height,TWIN_GUN.tip+.02)
+   spark.position.set((i?1:-1)*TWIN_GUN.offset,TWIN_GUN.height,TWIN_GUN.tip+.02)
    spark.visible=false;mesh.add(spark)
   }
  }
  return {chassis,turret,barrels}
 }
-function installRanks(v,team,terrain){
+function installRanks(v,team,terrain,armor){
  const original=v.turret.children[0]
- const gear=[null,null,rankGear(team,2,terrain),rankGear(team,3,terrain)]
+ const gear=[null,null,rankGear(team,2,terrain,armor),rankGear(team,3,terrain,armor)]
  for(const part of gear.slice(2)){v.body.add(part.chassis);v.turret.add(part.turret)}
  let current=0
  v.setRank=level=>{
@@ -809,7 +741,9 @@ function garden(scene,renderer,trees,mapRoad,camera,baseViews,outpostViews,terra
 export async function mount({scene,scenery,renderer,sun,match,unitViews,baseViews,mapRoad,camera,outpostViews,rocketLabel}){
  const controls=`WASD — движение · Мышь или трекпад — прицел · Пробел — пушка · ${rocketLabel} — ракета`
  const card=interfaceSetup(controls)
- const [trees,tank]=await loadArt(true)
+ const [[trees,tank],armor]=await Promise.all([
+  loadArt(true),new GLTFLoader().loadAsync(new URL('grove-armor.glb?v=1',import.meta.url).href)
+ ])
  scenery.visible=false
  renderer.toneMapping=T.NoToneMapping
  const sky=scene.children.find(o=>o.isHemisphereLight)
@@ -822,7 +756,7 @@ export async function mount({scene,scenery,renderer,sun,match,unitViews,baseView
  const fill=new T.DirectionalLight(0xffeed7,.43)
  fill.position.set(-2,4,3);scene.add(fill)
  const terrain={rt:new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)}),resolution:new T.Vector2()}
- equip(match.units,unitViews,tank,terrain)
+ equip(match.units,unitViews,tank,terrain,armor.scene)
  const mapUpdate=garden(scene,renderer,trees,mapRoad,camera,baseViews,outpostViews,terrain)
  const {update,hud}=battleFeedback(scene,camera,unitViews,controls)
  return {update(m,events){mapUpdate(m);update(m,events)},hud,card,lightShot,burst,supplyModel}
