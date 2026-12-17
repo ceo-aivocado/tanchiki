@@ -10,6 +10,7 @@ export function createMatch({version='0.1',bot=false,map='maze',experiment='lega
  if(experiment!=='legacy'&&version!=='0.3')throw Error('Для эксперимента нужна версия 0.3.');
  if(experiment==='combined')map=abcMapId(map);
  const cfg={...CONFIG,...config};
+ if(map==='grove'&&!Object.hasOwn(groveLevels,cfg.difficulty))cfg.difficulty='normal';
  const bases=[0,1].map(team=>({team,x:team===0?-8.9:8.9,z:0,r:.85,h:1.2,hp:cfg.baseHP,maxHP:cfg.baseHP}));
  const units=[];
  for(let team=0;team<2;team++)for(let i=0;i<=cfg.minions;i++){
@@ -17,8 +18,8 @@ export function createMatch({version='0.1',bot=false,map='maze',experiment='lega
   const sx=dir*-7.3,sz=experiment!=='legacy'?0:i===0?0:(i%2===1?-1:1)*((i%2===1)===(team===0)?3.15:3.95);
   units.push({id:`${team}-${i}`,team,kind,lane:sz,sx,sz,x:sx,z:sz,vx:0,vz:0,yaw:angle(dir,0),turret:angle(dir,0),r:kind==='tank'?.36:.24,h:kind==='tank'?.65:.43,maxHP:kind==='tank'?cfg.tankHP:cfg.minionHP,hp:kind==='tank'?cfg.tankHP:cfg.minionHP,cooldown:0,respawn:0,range:4.8,high:true,shell:'arc',ammo:{rocket:0,rapid:0},shield:1,rng:(cfg.seed+team*1009+i*137)>>>0,patrol:null,visits:{},turns:0,stuck:0});
  }
- const walls=experiment==='combined'?mapWalls(map):experiment!=='legacy'?studyWalls():version==='0.3'&&map==='maze'?createMaze():[{id:'low-0',x:0,z:0,w:1.25,d:2.6,h:.65,hp:6,loot:'rocket'},{id:'low-1',x:-3,z:1.5,w:1.7,d:.65,h:.65,hp:4,loot:'rapid'},{id:'low-2',x:3,z:-1.5,w:1.7,d:.65,h:.65,hp:4,loot:'repair'},{id:'rock-0',x:-3,z:-1.3,w:1,d:.9,h:1.6,hp:Infinity},{id:'rock-1',x:3,z:1.3,w:1,d:.9,h:1.6,hp:Infinity}];
- if(experiment==='legacy')walls.push({id:'shed-0',x:-5,z:4.8,w:1.2,d:.9,h:1.1,hp:version==='0.3'?3:0,loot:'rocket'},{id:'shed-1',x:5,z:-4.8,w:1.2,d:.9,h:1.1,hp:version==='0.3'?3:0,loot:'rapid'});
+ const walls=experiment==='combined'?mapWalls(map):experiment!=='legacy'?studyWalls():version==='0.3'&&map==='grove'?createGrove():version==='0.3'&&map==='maze'?createMaze():[{id:'low-0',x:0,z:0,w:1.25,d:2.6,h:.65,hp:6,loot:'rocket'},{id:'low-1',x:-3,z:1.5,w:1.7,d:.65,h:.65,hp:4,loot:'rapid'},{id:'low-2',x:3,z:-1.5,w:1.7,d:.65,h:.65,hp:4,loot:'repair'},{id:'rock-0',x:-3,z:-1.3,w:1,d:.9,h:1.6,hp:Infinity},{id:'rock-1',x:3,z:1.3,w:1,d:.9,h:1.6,hp:Infinity}];
+ if(experiment==='legacy'&&map!=='grove')walls.push({id:'shed-0',x:-5,z:4.8,w:1.2,d:.9,h:1.1,hp:version==='0.3'?3:0,loot:'rocket'},{id:'shed-1',x:5,z:-4.8,w:1.2,d:.9,h:1.1,hp:version==='0.3'?3:0,loot:'rapid'});
  const result={version,experiment,map:experiment==='combined'?map:experiment!=='legacy'?STUDY.mapId:version==='0.3'?map:'lanes',bot,cfg,bases,units,walls,pickups:[],shots:[],events:[],status:'intro',winner:null,time:0,nextShot:0,navRevision:0,navCache:null};
  if(experiment!=='legacy'){result.teamOrders=['split','split'];result.splitNext=[0,0];result.units.filter(u=>u.kind==='minion').forEach(u=>{const i=Number(u.id.split('-')[1]);u.x=u.sx;u.z=u.sz=(i===1?-.8:.8);u.stage=0;u.assignedLane=null;});}
  if(['armor','combined'].includes(experiment))result.units.filter(u=>u.kind==='tank').forEach(u=>u.armor={charges:ARMOR.maxCharges,lastHit:0,moved:0});
@@ -27,6 +28,30 @@ export function createMatch({version='0.1',bot=false,map='maze',experiment='lega
  return result;
 }
 function teamDirection(team){return team===0?1:-1;}
+// The renderer and the navigation graph share these same obstacle footprints.
+function createGrove(){
+ const walls=[];
+ function add(kind,x,z,w=.94,d=.94,loot){
+  const h={stone:1.12,tree:1.6,pond:.05,hedge:.76,brick:.65,crate:.66}[kind];
+  const hp={brick:3,crate:2,hedge:2}[kind]??Infinity;
+  walls.push({id:'grove-'+walls.length,kind,x,z,w,d,h,hp,loot});
+ }
+ for(const [x,z] of [[0,0],[0,1],[0,-1],[1,0],[-1,0]])add('stone',x,z);
+ for(const side of [-1,1]){
+  const place=(type,x,z,...args)=>add(type,x*side,z*side,...args);
+  place('pond',0,5.24,2.46,1.52);
+  place('pond',9.08,-2.7,1.81,1.8);
+  for(const [x,z] of [[1,2],[0,2],[9,2],[8,2]])place('tree',x,z);
+  for(const [x,z] of [[6,-3],[4,3],[7,4]])place('stone',x,z);
+  for(const [x,z] of [[2,5],[1,1],[2,0],[2,1],[5,-3],[4,-3],[6,3],[7,-2],[8,4],[5,0],[9,4],[3,4]])place('brick',x,z);
+  place('hedge',3.5,1,1.85,1);
+  place('hedge',4.5,-5,2.1,1);
+  place('hedge',5,-2,1.12,.86);
+  place('crate',6,4,.76,.75,side>0?'rocket':'rapid');
+  place('crate',3,-3,.76,.75,'repair');
+ }
+ return walls;
+}
 function createMaze(){
  // Original layout: staggered gates, junctions and side pockets, rather than two straight lanes.
  const cells=new Map(),put=(x,z)=>cells.set(`${x},${z}`,{id:`maze-${x}-${z}`,x,z,w:.94,d:.94,h:.65,hp:3});
@@ -104,9 +129,196 @@ function patrol(m,u){
 }
 function lineOfFire(m,u,target){
  const n=Math.max(1,Math.ceil(Math.hypot(target.x-u.x,target.z-u.z)/.12));
- for(let i=1;i<n;i++)if(m.walls.some(w=>w.hp>0&&Math.abs(u.x+(target.x-u.x)*i/n-w.x)<w.w/2+.04&&Math.abs(u.z+(target.z-u.z)*i/n-w.z)<w.d/2+.04))return false;
+ for(let i=1;i<n;i++)if(m.walls.some(w=>w.hp>0&&w.kind!=='pond'&&Math.abs(u.x+(target.x-u.x)*i/n-w.x)<w.w/2+.04&&Math.abs(u.z+(target.z-u.z)*i/n-w.z)<w.d/2+.04))return false;
  return true;
 }
+// Grove only. AI has the same health, movement, visibility through cover and
+// cooldowns as a human. Difficulty changes its reaction and commitment to a push.
+const helperSettings={think:.19,reaction:.29,lead:.67};
+const groveLevels={
+ relaxed:{think:.32,reaction:.68,error:.27,lead:.25,arc:4.6,dodge:0,pace:.54,volley:2,pause:3.6},
+ normal:{think:.23,reaction:.47,error:.145,lead:.58,arc:5.25,dodge:.65,pace:.71,volley:3,pause:2.65},
+ veteran:{think:.12,reaction:.2,error:.033,lead:.92,arc:6.3,dodge:1.17,pace:1,volley:7,pause:1.1}
+};
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+function groveObstacle(m,u,t){
+ const dx=t.x-u.x,dz=t.z-u.z;
+ let first=null,near=1;
+ for(const w of m.walls){
+  if(w.hp<=0||w.kind==='pond')continue;
+  const ox=w.x-u.x,oz=w.z-u.z,a=w.w/2+.07,b=w.d/2+.07;
+  if(Math.abs(dx)<1e-8&&Math.abs(ox)>a||Math.abs(dz)<1e-8&&Math.abs(oz)>b)continue;
+  const x1=dx?(ox-a)/dx:-Infinity,x2=dx?(ox+a)/dx:Infinity;
+  const z1=dz?(oz-b)/dz:-Infinity,z2=dz?(oz+b)/dz:Infinity;
+  const start=Math.max(0,Math.min(x1,x2),Math.min(z1,z2));
+  if(start<near&&start<=Math.min(Math.max(x1,x2),Math.max(z1,z2))){first=w;near=start;}
+ }
+ return first;
+}
+function grovePath(m,u,goal,lane){
+ const nav=navigation(m),nodes=nav.nodes;
+ const from=nearest(nodes,u);
+ if(!from)return {x:0,z:0};
+ if(dist(u,goal)<1.45&&clearSegment(m,u,u,goal))return steering(u,goal);
+ const dest=nearest(nodes,goal);
+ nav.fields??=new Map();
+ if(!nav.fields.has(dest.id))nav.fields.set(dest.id,distanceField(nodes,dest));
+ const field=nav.fields.get(dest.id);
+ if(!clearSegment(m,u,u,from)){
+  const back=nearest(nodes,u,n=>dist(n,u)<1.8&&clearSegment(m,u,u,n));
+  return back?steering(u,back):{x:0,z:0};
+ }
+ if(from.id===dest.id)return steering(u,dest);
+ // Prefer the assigned flank on ties. Change lanes when a teammate blocks a choke.
+ let next=from,score=Infinity;
+ for(const id of from.edges){
+  if(!field.has(id))continue;
+  const p=nodes[id],traffic=m.units.some(o=>o!==u&&o.team===u.team&&o.hp>0&&dist(p,o)<u.r+o.r+.12);
+  const value=field.get(id)+Math.max(-1,Math.min(1,-p.z*lane))*.28+(traffic?1.15:0);
+  if(value<score){next=p;score=value;}
+ }
+ const dx=next.x-from.x,dz=next.z-from.z;
+ const margin=u.kind==='minion'?.2:.07;
+ const edge={x:next.x+dz*margin,z:next.z-dx*margin};
+ let waypoint=clearSegment(m,u,u,edge)?edge:clearSegment(m,u,u,next)?next:from;
+ // Look past open junctions, but do not cut solid corners. Damp side slip
+ // before reaching a turn, rather than steering back and forth on the same tile.
+ if(u.kind==='tank'){
+  let tail=next;
+  for(let i=0;i<3;i++){
+   const farther=tail.edges.map(id=>nodes[id]).filter(p=>field.get(p.id)<field.get(tail.id));
+   farther.sort((a,b)=>lane*(b.z-a.z));
+   tail=farther.find(p=>clearSegment(m,u,u,p));
+   if(!tail)break;
+   waypoint=tail;
+  }
+  return steering({x:u.x+.21*u.vx,z:u.z+.21*u.vz},waypoint);
+ }
+ return steering(u,waypoint);
+}
+function groveDodge(m,u,settings){
+ if(!settings.dodge)return null;
+ const danger=m.shots.find(s=>s.team!==u.team&&s.ballistic&&s.flight-s.age<=settings.dodge&&Math.hypot(s.tx-u.x,s.tz-u.z)<s.splash+u.r+.12);
+ if(!danger)return null;
+ let best=0,result=null;
+ for(let i=0;i<8;i++){
+  const x=Math.cos(i*Math.PI/4),z=Math.sin(i*Math.PI/4),p={x:u.x+x*.86,z:u.z+z*.86};
+  const score=Math.hypot(p.x-danger.tx,p.z-danger.tz)+.15*(x*u.vx+z*u.vz);
+  if(score>best&&clearSegment(m,u,u,p)){best=score;result={x,z};}
+ }
+ return result;
+}
+function groveAI(m,u){
+ const chief=u.kind==='tank',settings=chief?groveLevels[m.cfg.difficulty]:helperSettings;
+ const b=u.brain??={until:0,rev:-1,targetId:null,lockedAt:0,command:{},flank:chief?(random(u)<.5?1:-1):Math.sign(u.lane)};
+ if(b.until>m.time&&b.rev===m.navRevision)return {...b.command,fire:false};
+ b.until=m.time+settings.think+(chief?0:random(u)*.05);b.rev=m.navRevision;
+ if(!b.check||m.time-b.check.time>3){
+  if(b.check&&dist(b.check,u)<.72&&u.intent==='attack'){
+   b.flank*=-1;b.detour=m.time+2.5;
+  }
+  b.check={x:u.x,z:u.z,time:m.time};
+ }
+ const own=m.bases[u.team],base=m.bases[1-u.team],sign=u.team?-1:1;
+ const foes=m.units.filter(o=>o.team!==u.team&&o.hp>0);
+ const threat=foes.filter(o=>dist(o,own)<(chief?5.1:3.5)).sort((a,b)=>dist(own,a)-dist(own,b))[0];
+ // Commit to intercepting an attacker at the base. A distant guard can
+ // still fire on the way home, but must not park next to a decoy.
+ const intercept=chief&&threat&&dist(own,threat)<2.8;
+ const lane=b.flank;
+ let goal=base,target=null,best=-Infinity;
+ u.intent=chief?'attack':'patrol';
+ // A tank in view takes priority over distant helpers. Hold a target briefly
+ // to avoid oscillating between two equally attractive moving opponents.
+ for(const o of [...foes,base]){
+  const d=dist(o,u),cover=groveObstacle(m,u,o);
+  if(d>(chief?settings.arc:3.15)+o.r)continue;
+  if(!chief&&cover)continue;
+  if(cover&&!Number.isFinite(cover.hp)&&d<2.65)continue;
+  const direct=!cover&&d<m.cfg.directRange+u.r+o.r;
+  let score=(direct?5:0)-d+((o.id??'base')===b.targetId?1.3:0);
+  if(o===base)score+=base.hp<=5?8:1.2;
+  else score+=(o.kind==='tank'?2.25:0)+(o===threat?3.5:0)+(o.hp<=2?.55:0)-(o.shield>0?4:0);
+  if(intercept&&o===threat&&o.shield<=.12){target=o;break;}
+  if(score>best){best=score;target=o;}
+ }
+ if(chief&&threat&&(!target||dist(u,threat)<4.6||intercept)){
+  goal=threat;u.intent='defend';
+ }else if(u.x*sign<1.2){
+  goal={x:sign*3,z:lane*2};
+ }
+ if(chief&&!threat&&u.hp<4){
+  const repair=m.pickups.find(p=>p.type==='repair'&&dist(u,p)<4);
+  if(repair){goal=repair;u.intent='repair';}
+ }
+ if(b.detour>m.time&&u.intent==='attack')goal={x:u.x+sign*1.35,z:lane*4};
+ let motion=grovePath(m,u,goal,lane);
+ const targetId=target?(target.id??'base'):null;
+ if(targetId!==b.targetId){
+  b.targetId=targetId;b.lockedAt=m.time;
+  b.miss=(random(u)*2-1)*(chief?settings.error:.105);
+ }
+ let aim=angle(goal.x-u.x,goal.z-u.z),range=4,fireNow=false;
+ b.windingUp=false;
+ if(target){
+  const d=dist(target,u),cover=groveObstacle(m,u,target);
+  const obstacle=cover&&Number.isFinite(cover.hp)&&dist(cover,u)<3.25;
+  const direct=obstacle||(!cover&&d<=m.cfg.directRange+u.r+target.r-.09);
+  const arc=chief&&!direct&&d>=2.65;
+  const focus=obstacle?cover:target;
+  if(chief&&u.ammo.rocket>0&&!cover&&d>2.6&&d<=m.cfg.rocketRange)u.shell='rocket';
+  else u.shell=arc?'arc':chief&&u.ammo.rapid>0?'rapid':'direct';
+  u.high=true;
+  const lead=arc?.46:Math.max(0,d-u.r)/8*settings.lead;
+  const tx=focus.x+(focus.vx||0)*lead-u.x,tz=focus.z+(focus.vz||0)*lead-u.z;
+  aim=angle(tx,tz)+b.miss;range=clamp(Math.hypot(tx,tz),2,8);
+  const hasShot=(direct||arc||u.shell==='rocket')&&!(target.shield>.12);
+  fireNow=hasShot&&m.time-b.lockedAt>=(chief?settings.reaction:.29)&&u.cooldown<=0;
+  if(chief&&hasShot&&!fireNow){
+   // Cue the next decision, including reaction time. Do not reveal a position.
+   const ready=Math.max(b.lockedAt+settings.reaction,m.time+u.cooldown,b.withdrawUntil||0);
+   b.windingUp=true;b.readyAt=b.until+Math.max(0,Math.ceil((ready-b.until)/settings.think))*settings.think;
+  }
+  if(fireNow)b.miss=(random(u)*2-1)*(chief?settings.error:.105);
+  if(cover&&obstacle)u.intent='breach';
+  else if(!cover&&d<2.65&&u.intent!=='repair'&&(!intercept||target===threat)){
+   if(target===base)u.intent='siege';
+   else if(u.intent!=='defend')u.intent='engage';
+   motion={x:0,z:0};
+   if(chief&&target!==base&&settings.dodge&&u.cooldown>.24){
+    const a=aim+Math.PI/2*(Math.floor(m.time/1.4)%2?1:-1);
+    const x=Math.sin(a)*.65,z=Math.cos(a)*.65;
+    if(clearSegment(m,u,u,{x:u.x+x,z:u.z+z}))motion={x,z};
+   }
+  }
+ }
+ // Leave a window to regroup. No bonus damage, extra lives or fast reloads.
+ if(chief){
+  const withdrawing=b.withdrawUntil>m.time;
+  if(withdrawing){
+   fireNow=false;
+   if(!threat){
+    u.intent='regroup';
+    motion=grovePath(m,u,{x:clamp(u.x-sign*2,-7,7),z:lane*3},lane);
+   }
+  }
+  if(fireNow){
+   b.burst=(b.burst||0)+1;
+   if(b.burst>=settings.volley){b.burst=0;b.withdrawUntil=m.time+settings.pause;}
+  }
+  if(!threat){
+   const scale=settings.pace*(m.time<6?.65:1);
+   motion.x*=scale;motion.z*=scale;
+  }
+ }
+ const escape=chief&&groveDodge(m,u,settings);
+ if(escape){motion=escape;u.intent='evade';}
+ if(!chief)u.shell='direct';
+ b.command={...motion,aim,range,fire:fireNow};
+ return b.command;
+}
+
+
 function mazeAI(m,u){
  const base=m.bases[1-u.team],dir=u.team===0?1:-1;
  let target=base,goal={x:dir*7,z:0};
@@ -220,6 +432,7 @@ export function fire(m,u){
 function ai(m,u){
  if(m.outposts)return defenseAI(m,u);
  if(m.experiment!=='legacy')return studyAI(m,u);
+ if(m.version==='0.3'&&m.map==='grove')return groveAI(m,u);
  if(m.version==='0.3'&&m.map==='maze')return mazeAI(m,u);
  const base=m.bases[1-u.team],dir=u.team===0?1:-1;
  const human=m.units.find(o=>o.team!==u.team&&o.kind==='tank'&&o.hp>0);
@@ -283,6 +496,16 @@ function explode(m,s){
  }
  for(const w of m.walls)if(w.hp>0&&Math.hypot(Math.max(0,Math.abs(s.x-w.x)-w.w/2),Math.max(0,Math.abs(s.z-w.z)-w.d/2))<s.splash&&s.y<w.h+.25)damageWall(m,w,s.damage);
 }
+function freeSpawn(m,u,x,z){
+ return !blocked(m,u,x,z)&&!m.units.some(o=>o!==u&&o.hp>0&&Math.hypot(x-o.x,z-o.z)<o.r+u.r);
+}
+function chooseSpawn(m,u){
+ if(freeSpawn(m,u,u.sx,u.sz))return {x:u.sx,z:u.sz};
+ if(m.map!=='grove'||u.respawn>-.35)return null;
+ // A parked vehicle must not lock a whole team out of the match.
+ const origin={x:u.sx,z:u.sz};
+ return nearest(navigation(m).nodes,origin,p=>dist(origin,p)<2.8&&freeSpawn(m,u,p.x,p.z));
+}
 export function step(m,dt,inputs={}){
  if(m.status!=='playing')return;
  if(!Number.isFinite(dt)||dt<=0||dt>1/30+.000001)throw new Error('Use fixed steps <= 1/30');
@@ -296,8 +519,9 @@ export function step(m,dt,inputs={}){
  for(const u of m.units){
   if(u.hp<=0){
    u.respawn-=dt;
-   if(u.respawn<=0&&!blocked(m,u,u.sx,u.sz)&&!m.units.some(o=>o!==u&&o.hp>0&&Math.hypot(o.x-u.sx,o.z-u.sz)<o.r+u.r)){
-    u.x=u.sx;u.z=u.sz;u.hp=u.maxHP;u.ammo={rocket:0,rapid:0};u.shell='arc';u.cooldown=.3;u.shield=.8;u.vx=u.vz=0;u.patrol=null;u.route=null;u.stuck=0;u.bestDistance=undefined;u.detours=0;if(m.experiment!=='legacy'){u.stage=0;u.assignedLane=null;}if(u.armor)u.armor={charges:ARMOR.maxCharges,lastHit:m.time,moved:0};if(m.outposts){u.siegeId=null;u.siegeGun=false;}m.events.push({type:'respawn',id:u.id,x:u.x,z:u.z,...(m.experiment!=='legacy'?{team:u.team,kind:u.kind}: {})});
+   const spawn=u.respawn<=0&&chooseSpawn(m,u);
+   if(spawn){
+    u.x=spawn.x;u.z=spawn.z;u.hp=u.maxHP;u.ammo={rocket:0,rapid:0};u.shell='arc';u.cooldown=.3;u.shield=.8;u.vx=u.vz=0;u.patrol=null;u.route=null;if(m.map==='grove')u.brain=null;u.stuck=0;u.bestDistance=undefined;u.detours=0;if(m.experiment!=='legacy'){u.stage=0;u.assignedLane=null;}if(u.armor)u.armor={charges:ARMOR.maxCharges,lastHit:m.time,moved:0};if(m.outposts){u.siegeId=null;u.siegeGun=false;}m.events.push({type:'respawn',id:u.id,x:u.x,z:u.z,...(m.experiment!=='legacy'?{team:u.team,kind:u.kind}: {})});
    }
    continue;
   }

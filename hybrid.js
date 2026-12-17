@@ -1,21 +1,28 @@
 import * as THREE from './vendor/three.module.js';
-import {createMatch,start,setPaused,step,trajectory,projectilePose,VERSIONS,availableWeapons} from './hybrid-state.mjs?v=20261008-t040-1';
-import {BUILD_ID,DEFENSE,PROFILES,ARMOR,MAPS,mapRoad,supplyForecast,parseSeed,warningFor} from './hybrid-experiments.mjs?v=20261008-t040-1';
+import {createMatch,start,setPaused,step,trajectory,projectilePose,VERSIONS,availableWeapons} from './hybrid-state.mjs?v=grove-4';
+import {BUILD_ID,DEFENSE,PROFILES,ARMOR,MAPS,mapRoad,supplyForecast,parseSeed} from './hybrid-experiments.mjs?v=20261008-t040-1';
 import {createRun,recordStep,recordEvent,finishRun,createStore} from './hybrid-session.mjs?v=20261008-t040-1';
 const $=id=>document.getElementById(id),viewport=$('viewport');
 const params=new URLSearchParams(location.search);
+const useGrove=(params.get('art')??document.body.dataset.art)==='grove'&&params.get('review')!=='tank';
+let art=null,dirty=true,mouseFire=null;
+const difficulty=['relaxed','normal','veteran'].includes(params.get('difficulty'))?params.get('difficulty'):'normal';
+function classicMap(value){
+ if(useGrove&&(!value||value==='grove'||MAPS[value]))return 'grove';
+ return value==='lanes'?'lanes':'maze';
+}
 let requestedExperiment=PROFILES[params.get('experiment')]?params.get('experiment'):'legacy',setupError='',initialSeed=20261006;try{initialSeed=parseSeed(params.get('seed'));}catch(e){setupError=e.message;}
 const initialVersion=VERSIONS.includes(params.get('v'))?params.get('v'):VERSIONS.at(-1);if(requestedExperiment!=='legacy'&&initialVersion!=='0.3')setupError='Этот вариант работает в версии 0.3. Нажми «Перейти на 0.3».';
 let run=null,pendingOrders={},lastSavedSecond=-1;
 const runStore=createStore({getItem(key){return window.localStorage.getItem(key);},setItem(key,val){window.localStorage.setItem(key,val);}});
-let match=createMatch({version:VERSIONS.includes(params.get('v'))?params.get('v'):VERSIONS.at(-1),bot:params.get('bot')!=='0',map:requestedExperiment==='combined'?params.get('map'):params.get('map')==='lanes'?'lanes':'maze',experiment:initialVersion==='0.3'?requestedExperiment:'legacy',config:{seed:initialSeed}});
+let match=createMatch({version:VERSIONS.includes(params.get('v'))?params.get('v'):VERSIONS.at(-1),bot:params.get('bot')!=='0',map:requestedExperiment==='combined'?params.get('map'):classicMap(params.get('map')),experiment:initialVersion==='0.3'?requestedExperiment:'legacy',config:{seed:initialSeed,...(useGrove?{difficulty}:{})}});
 let keys=new Set(),pointers=new Map(),tapUntil=new Map(),released=new Set(),pendingFire=false,fireGesture=null,stickGesture=null,stick={x:0,z:0},stickAim=null,aimPoint=null,accumulator=0,last=performance.now(),muted=true,soundChosen=false,audio,notice='',noticeUntil=0,endReveal=0;
 const portrait=matchMedia('(orientation:portrait) and (max-width:900px), (orientation:portrait) and (pointer:coarse)');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x668645);
 const camera=new THREE.OrthographicCamera(-12,12,8,-8,.1,100);camera.position.set(0,24,14);camera.lookAt(0,0,0);
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;viewport.prepend(renderer.domElement);
 scene.add(new THREE.HemisphereLight(0xf2f4d9,0x3b5734,1.5));
-const sun=new THREE.DirectionalLight(0xffe7b8,3);sun.position.set(-10,19,9);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-13;sun.shadow.camera.right=13;sun.shadow.camera.top=11;sun.shadow.camera.bottom=-11;sun.shadow.normalBias=.025;scene.add(sun);
+const sun=new THREE.DirectionalLight(0xffe7b8,3);sun.position.set(10,19,-9);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-13;sun.shadow.camera.right=13;sun.shadow.camera.top=11;sun.shadow.camera.bottom=-11;sun.shadow.normalBias=.025;scene.add(sun);
 const colors=[0x24bbce,0xe45b78],materials=new Map();
 function mat(color){if(!materials.has(color))materials.set(color,new THREE.MeshStandardMaterial({color,roughness:.75,flatShading:true}));return materials.get(color);}
 const boxGeo=new THREE.BoxGeometry(1,1,1),wheelGeo=new THREE.CylinderGeometry(1,1,1,10),leafGeo=new THREE.DodecahedronGeometry(1,0),rockGeo=new THREE.IcosahedronGeometry(1,0),ballGeo=new THREE.SphereGeometry(.08,8,6),ringGeo=new THREE.TorusGeometry(1,.025,4,40),noseGeo=new THREE.CylinderGeometry(0,1,1,6);
@@ -25,7 +32,7 @@ const hullGeo=new THREE.ExtrudeGeometry(hullShape,{depth:.8,bevelEnabled:true,be
 function mesh(parent,geo,color,x,y,z,sx=1,sy=1,sz=1){const o=new THREE.Mesh(geo,mat(color));o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;}
 function box(p,c,x,y,z,sx,sy,sz){return mesh(p,boxGeo,c,x,y,z,sx,sy,sz);}
 const scenery=new THREE.Group();scene.add(scenery);
-box(scenery,0x436a37,0,-.26,0,22,.5,14);
+box(scenery,0x436a37,0,-.275,0,22,.5,14);
 const tiles=new THREE.InstancedMesh(boxGeo,mat(0xffffff),19*11),dummy=new THREE.Object3D();tiles.receiveShadow=true;
 for(let row=0,n=0;row<11;row++)for(let col=0;col<19;col++,n++){
  const x=col-9,z=row-5;dummy.position.set(x,-.025,z);dummy.scale.set(.998,.03,.998);dummy.updateMatrix();tiles.setMatrixAt(n,dummy.matrix);
@@ -36,7 +43,7 @@ for(let i=0;i<30;i++){
  for(let j=0;j<3;j++)mesh(scenery,leafGeo,[0x44772e,0x699828,0x8faf37][j],x+(j-1)*.22,.25+j*.1,z,.35,.35,.38);
  if(i%2===0)mesh(scenery,rockGeo,0xa0a88c,x+.45,.13,z,.22,.2,.28);
 }
-const wallViews=new Map(),baseViews=[],unitViews=new Map(),shotViews=new Map(),marks=new Map(),pickupViews=new Map(),flashes=[];
+const wallViews=new Map(),baseViews=[],unitViews=new Map(),shotViews=new Map(),pickupViews=new Map(),flashes=[];
 function createTank(u){
  const root=new THREE.Group(),body=new THREE.Group(),turret=new THREE.Group();root.add(body,turret);scene.add(root);const c=colors[u.team],scale=u.kind==='tank'?1:.66;
  for(const side of [-1,1]){
@@ -66,6 +73,16 @@ function createTank(u){
  return {root,body,turret,cannon,muzzle,launcher,hp,hpBack,halo,front,sector,charges};
 }
 for(const u of match.units)unitViews.set(u.id,createTank(u));
+// Keep the procedural vehicles available if the optional model cannot load.
+if(!useGrove&&['localhost','127.0.0.1'].includes(location.hostname))import('./teal-tank.js').then(async ({loadTank,mountTank})=>{
+ const parts=await loadTank();
+ for(const u of match.units)if(u.kind==='tank')mountTank(unitViews.get(u.id),parts,u.team);
+ viewport.dataset.tank='tripo';
+ if(params.get('review')==='tank'&&match.status==='intro'){
+  const {reviewTank}=await import('./tank-review.js');
+  if(match.status==='intro')reviewTank({renderer,scene,view:unitViews.get(match.units[0].id)});
+ }
+}).catch(error=>console.warn('Tank preview:',error));
 for(const b of match.bases){
  const g=new THREE.Group();g.position.set(b.x,0,b.z);scene.add(g);
  mesh(g,hullGeo,0xe6cf99,0,.23,0,1.7,.45,1.7);mesh(g,hullGeo,colors[b.team],0,.68,0,1.22,.6,1.22);
@@ -84,7 +101,7 @@ for(const t of createMatch({version:'0.3',experiment:'combined'}).outposts){
  outpostViews.set(t.id,{root,turret,hp,rubble,zone});
 }
 for(const v of baseViews){const shield=new THREE.Mesh(new THREE.SphereGeometry(1.15,12,8),new THREE.MeshBasicMaterial({color:0xb9edda,transparent:true,opacity:.17,wireframe:true,depthWrite:false}));shield.position.y=.55;shield.scale.y=1.3;v.g.add(shield);v.shield=shield;}
-for(const w of [...createMatch({version:'0.3'}).walls,...createMatch({version:'0.3',map:'lanes'}).walls,...Object.keys(MAPS).flatMap(map=>createMatch({version:'0.3',experiment:'combined',map}).walls)]){
+if(!useGrove)for(const w of [...createMatch({version:'0.3'}).walls,...createMatch({version:'0.3',map:'lanes'}).walls,...Object.keys(MAPS).flatMap(map=>createMatch({version:'0.3',experiment:'combined',map}).walls)]){
  if(wallViews.has(w.id))continue;
  const g=new THREE.Group();g.position.set(w.x,0,w.z);scene.add(g);
  if(w.id.startsWith('rock'))mesh(g,rockGeo,0x999e8c,0,w.h/2,0,w.w*.62,w.h*.66,w.d*.65);
@@ -98,8 +115,65 @@ for(const w of [...createMatch({version:'0.3'}).walls,...createMatch({version:'0
  else for(let layer=0;layer<3;layer++)for(let col=0;col<3;col++)mesh(g,hullGeo,[0xd9824e,0xe7975c,0xf0ac70][layer],(col-1)*w.w/3,w.h*(layer+.5)/3,0,w.w/3-.02,w.h/3-.015,w.d);
  wallViews.set(w.id,g);
 }
-const aimRing=new THREE.Mesh(ringGeo,new THREE.MeshBasicMaterial({color:colors[0],transparent:true,opacity:.9}));aimRing.rotation.x=-Math.PI/2;aimRing.position.y=.035;scene.add(aimRing);
-const aimRing2=new THREE.Mesh(ringGeo,new THREE.MeshBasicMaterial({color:colors[1],transparent:true,opacity:.8}));aimRing2.rotation.x=-Math.PI/2;aimRing2.position.y=.04;scene.add(aimRing2);
+// One sight for the local driver. Its corners share a single draw call and
+// stay legible against sunlit tiles and dark canopies without covering the target.
+function driverSight(){
+ const vertices=[],tints=[];
+ function polygon(points,color,quarter){
+  const c=new THREE.Color(color),a=quarter*Math.PI/2,x=Math.cos(a),z=Math.sin(a);
+  const face=points.map(([u,v])=>new THREE.Vector2(u*x-v*z,u*z+v*x));
+  for(const tri of THREE.ShapeUtils.triangulateShape(face,[]))for(const i of tri){
+   vertices.push(face[i].x,0,face[i].y);tints.push(c.r,c.g,c.b);
+  }
+ }
+ for(let i=0;i<4;i++){
+  // Chamfered enamel jaws with a dark lip, bevel and inner brass tooth.
+  polygon([[.15,.54],[.21,.61],[.49,.61],[.61,.49],[.61,.21],[.54,.15],[.42,.22],[.42,.38],[.38,.42],[.22,.42]],0x072e34,i);
+  polygon([[.193,.528],[.24,.565],[.475,.565],[.565,.475],[.565,.24],[.528,.193],[.459,.24],[.459,.40],[.40,.459],[.24,.459]],0x19dcca,i);
+  polygon([[.21,.53],[.24,.565],[.475,.565],[.565,.475],[.565,.24],[.529,.206],[.529,.459],[.459,.529]],0xaffff2,i);
+  polygon([[.21,.527],[.459,.527],[.397,.46],[.24,.46]],0x009995,i);
+  polygon([[-.086,.52],[0,.315],[.086,.52]],0x153739,i);
+  polygon([[-.049,.49],[0,.385],[.049,.49]],0xffdf72,i);
+  polygon([[0,0],[.139,0],[0,.139]],0x0a3638,i);
+  polygon([[0,0],[.092,0],[0,.092]],i<2?0xffbd39:0xfff8b1,i);
+ }
+ const g=new THREE.BufferGeometry();
+ g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+ g.setAttribute('color',new THREE.Float32BufferAttribute(tints,3));
+ const sight=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,depthTest:false,side:THREE.DoubleSide,toneMapped:false}));
+ sight.name='driver-sight';sight.renderOrder=12;sight.visible=false;scene.add(sight);
+ return sight;
+}
+const sight=driverSight();
+function updateSight(u){
+ sight.visible=match.version==='0.3'&&u.hp>0&&match.status==='playing';
+ dots.visible=false;
+ if(!sight.visible)return;
+ const arc=u.shell==='arc',pixelScale=(camera.right-camera.left)/Math.max(1,viewport.clientWidth);
+ const size=Math.max(arc?1:.59,pixelScale*(arc?29:19));
+ sight.scale.setScalar(size);
+ sight.material.opacity=u.cooldown>0?.72:1;
+ if(arc){
+  const t=trajectory(match,u);
+  sight.position.set(t.x,.04,t.z);
+  dots.visible=true;
+  for(let i=0;i<18;i++){
+   const f=(i+1)/20,travel=.6*f+.4*f*f;
+   dummy.position.set(t.ox+(t.x-t.ox)*travel,t.heightAt(f*t.time),t.oz+(t.z-t.oz)*travel);
+   dummy.scale.setScalar(.38);dummy.updateMatrix();dots.setMatrixAt(i,dummy.matrix);
+  }
+  dots.instanceMatrix.needsUpdate=true;
+ }else{
+  const range=(u.shell==='rocket'?match.cfg.rocketRange:match.cfg.directRange)+u.r+.08;
+  const dx=Math.sin(u.turret),dz=Math.cos(u.turret);
+  for(let r=u.r+.08;;r=Math.min(range,r+.07)){
+   const x=u.x+dx*r,z=u.z+dz*r;
+   sight.position.set(x,.04,z);
+   if(r>=range||Math.abs(x)>=match.cfg.width/2||Math.abs(z)>=match.cfg.height/2||
+    match.walls.some(w=>w.hp>0&&w.h+.07>=.35&&Math.abs(x-w.x)<=w.w*.5+.07&&Math.abs(z-w.z)<=w.d*.5+.07))break;
+  }
+ }
+}
 const dots=new THREE.InstancedMesh(ballGeo,new THREE.MeshBasicMaterial({color:0xe8f3b3}),18);dots.castShadow=false;scene.add(dots);
 const fxMat=new THREE.MeshBasicMaterial({color:0xffd382,transparent:true,opacity:.8});
 const flameMat=new THREE.MeshBasicMaterial({color:0xffbd51,transparent:true,opacity:.9,depthWrite:false});
@@ -152,16 +226,18 @@ function animateBaseFX(dt){
  }
  if(endReveal>0&&animate){endReveal=Math.max(0,endReveal-dt);if(endReveal===0)updateCard();}
 }
-function clearInput(){pendingOrders={};keys.clear();pointers.clear();tapUntil.clear();released.clear();pendingFire=false;fireGesture=stickGesture=stickAim=null;stick.x=stick.z=0;aimPoint=null;$('moveKnob').style.transform='translate(-50%,-50%)';$('fireKnob').style.transform='translate(-50%,-50%)';}
+function clearInput(){mouseFire=null;pendingOrders={};keys.clear();pointers.clear();tapUntil.clear();released.clear();pendingFire=false;fireGesture=stickGesture=stickAim=null;stick.x=stick.z=0;aimPoint=null;$('moveKnob').style.transform='translate(-50%,-50%)';$('fireKnob').style.transform='translate(-50%,-50%)';}
 function pause(){if(match.status==='playing'){setPaused(match,true);if(run){recordEvent(run,{type:'pause',paused:true},match.time);runStore.put(run);}clearInput();updateCard();}else if(match.status==='paused'&&!portrait.matches){setPaused(match,false);if(run)recordEvent(run,{type:'pause',paused:false},match.time);clearInput();updateCard();}}
 function clearFeedback(){for(const id of ['fun','clarity','controlRating','feedbackNote'])$(id).value='';}
-function reset(reason='reset'){if(typeof reason!=='string')reason='reset';finalize(reason);clearFeedback();clearInput();for(const f of flashes)scene.remove(f.mesh);flashes.length=0;notice='';noticeUntil=0;endReveal=0;for(const p of trailPuffs)p.life=0;smokeTrail.count=0;trailCursor=0;for(const v of baseViews){v.fx.age=-1;v.fx.root.visible=false;v.fx.ruins.visible=false;v.fx.light.intensity=0;}let experiment=$('experiment').value||'legacy',seed=20261006;setupError='';try{seed=parseSeed($('seed').value);}catch(e){setupError=e.message;}if(experiment!=='legacy'&&$('version').value!=='0.3')setupError='Этот вариант работает в версии 0.3. Нажми «Перейти на 0.3».';match=createMatch({version:$('version').value,bot:$('bot').checked,map:experiment==='combined'?$('map').value:$('map').value==='lanes'?'lanes':'maze',experiment:$('version').value==='0.3'?experiment:'legacy',config:{seed}});run=null;accumulator=0;updateCard();}
+function reset(reason='reset'){if(typeof reason!=='string')reason='reset';finalize(reason);clearFeedback();clearInput();for(const f of flashes)scene.remove(f.mesh);flashes.length=0;notice='';noticeUntil=0;endReveal=0;for(const p of trailPuffs)p.life=0;smokeTrail.count=0;trailCursor=0;for(const v of baseViews){v.fx.age=-1;v.fx.root.visible=false;v.fx.ruins.visible=false;v.fx.light.intensity=0;}let experiment=$('experiment').value||'legacy',seed=20261006;setupError='';try{seed=parseSeed($('seed').value);}catch(e){setupError=e.message;}if(experiment!=='legacy'&&$('version').value!=='0.3')setupError='Этот вариант работает в версии 0.3. Нажми «Перейти на 0.3».';match=createMatch({version:$('version').value,bot:$('bot').checked,map:experiment==='combined'?$('map').value:classicMap($('map').value),experiment:$('version').value==='0.3'?experiment:'legacy',config:{seed,...(useGrove?{difficulty:$('difficulty')?.value||difficulty}:{})}});run=null;accumulator=0;updateCard();}
 function updateCard(help=false){
+ dirty=true;
  const overlay=(match.status!=='playing'&&!(match.status==='finished'&&endReveal>0))||help;$('overlay').hidden=!overlay;document.body.dataset.overlay=String(overlay);document.body.dataset.version=match.version;document.body.dataset.experiment=match.experiment;$('map').disabled=match.version!=='0.3'||!['legacy','combined'].includes(match.experiment);for(const option of $('map').options||[])option.disabled=match.experiment==='combined'?!MAPS[option.value]:match.experiment==='legacy'?!!MAPS[option.value]:option.value!=='study-lanes-v1';$('map').value=match.map;$('experimentInfo').textContent=match.experiment==='combined'?'Броня спереди: 2 заряда, восстановление после 3с без попаданий и 2м движения. X / кнопка маршрута меняет путь будущих миньонов. Ремонт +2♥ сверху и 3 ракеты снизу появляются на 20с, затем каждые 45с и исчезают через 20с. Ремонт не восстанавливает броню. Ракеты обходят броню.':match.experiment==='legacy'?'Прежняя игра с лабиринтом и находками.':match.experiment==='control'?'Два фиксированных пути, пополнение поровну, без находок.':match.experiment==='supply'?'Ремонт +2♥ сверху и 3 прямые ракеты снизу: появление на 20-й секунде и каждые 45 секунд; исчезновение через 20 секунд. Предупреждение за 10 секунд. На полном здоровье или запасе 6 ракет находка остаётся. Только главные танки; без брони и приказов.':match.experiment==='armor'?'Фронт ±60° поглощает 1 урона, запас — 2 заряда. Бок, тыл и ракеты обходят броню. Оба заряда восстанавливаются после 3 секунд без попаданий И 2 метров движения. Корпус поворачивает до 180°/с; башня независима. Это опыт броня + поворот, сравни с L0.':'Та же общая основа. X / Numpad0 или кнопка меняют путь будущего пополнения. Вышедших миньонов не отзывают.';$('setupError').textContent=setupError;$('use03').hidden=!setupError.includes('0.3');$('play').disabled=!!setupError;$('results').hidden=!(run?.finishReason);$('storageStatus').textContent=runStore.error||`В журнале: ${runStore.runs.length} из 20 матчей. Хранение только на этом устройстве.`;if(run?.finishReason)$('resultText').textContent=`${PROFILES[match.experiment].label} · ${run.rulesetId} · ${run.buildId} · ${run.completed?(run.winner===null?'Ничья':`Победила команда ${run.winner+1}`):'Прерван, без поражения'} · ${run.timeSim.toFixed(1)} с. Урон базам: бирюзовый танк ${run.summary.baseDamage[0].tank}, миньоны ${run.summary.baseDamage[0].minion}; розовый танк ${run.summary.baseDamage[1].tank}, миньоны ${run.summary.baseDamage[1].minion}.`;
  $('instructions').hidden=match.status==='finished';
  $('title').textContent=match.status==='finished'?(match.winner===null?'Обе базы разрушены.':`${match.winner===0?'Бирюзовая':'Розовая'} команда победила.`):match.status==='paused'?'Бой на паузе.':'Прикрой свою базу.';
  $('message').textContent=match.status==='finished'?'Победа определяется только разрушением базы. Запусти новый бой или сравни другую версию.':match.status==='paused'?'Базы, танки, миньоны и снаряды ждут. Продолжи явно, когда будешь готов.':match.map==='maze'?'Пробирайся к базе через лабиринт. Малые танки патрулируют, выбирают повороты и постепенно наступают. Кирпичи можно разбить, открыв короткий путь.':'Два маршрута, два автоматических помощника и один танк у каждого игрока. Миньонов нельзя игнорировать: они сносят базу.';
  $('play').textContent=match.status==='finished'?'Повторить этот вариант':match.status==='paused'?'Продолжить':'Начать бой';$('pause').textContent=match.status==='paused'?'▶':'Ⅱ';
+ art?.card(match,run);
 }
 $('version').innerHTML=VERSIONS.map(v=>`<option value="${v}">${v}</option>`).join('');$('version').value=match.version;$('map').value=match.map;$('bot').checked=match.bot;$('experiment').value=requestedExperiment;$('seed').value=String(initialSeed);
 $('version').addEventListener('change',()=>reset('variant_change'));$('map').addEventListener('change',()=>{reset('variant_change');if(match.experiment==='combined'&&window.history?.replaceState){const link=new URL(window.location.href);link.searchParams.set('map',match.map);window.history.replaceState(null,'',link);}});$('experiment').addEventListener('change',()=>reset('variant_change'));$('seed').addEventListener('change',()=>reset('variant_change'));$('use03').addEventListener('click',()=>{$('version').value='0.3';reset('variant_change');});$('bot').addEventListener('change',()=>{if(match.experiment!=='legacy'){reset('mode_change');return;}match.bot=$('bot').checked;for(const code of Object.values(maps[1])){keys.delete(code);released.delete(code);tapUntil.delete(code);}updateCard();});$('reset').addEventListener('click',reset);$('pause').addEventListener('click',pause);
@@ -213,16 +289,20 @@ window.addEventListener('blur',()=>{clearInput();if(match.status==='playing')pau
 portrait.addEventListener('change',()=>{if(portrait.matches){clearInput();if(match.status==='playing')pause();}});
 const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0),hit=new THREE.Vector3();
 function aimAt(e){stickAim=null;const r=renderer.domElement.getBoundingClientRect();ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),camera);if(ray.ray.intersectPlane(plane,hit))aimPoint={x:hit.x,z:hit.z};}
-renderer.domElement.addEventListener('pointerdown',e=>{if(match.status==='playing'&&match.version!=='0.1'){e.preventDefault();renderer.domElement.setPointerCapture(e.pointerId);aimAt(e);}});
+renderer.domElement.addEventListener('pointerdown',e=>{if(match.status==='playing'&&match.version!=='0.1'){e.preventDefault();renderer.domElement.setPointerCapture(e.pointerId);aimAt(e);
+ if(art&&e.pointerType==='mouse'&&e.button===0){mouseFire=e.pointerId;pendingFire=true;viewport.focus();}}});
+if(useGrove)for(const event of ['pointerup','pointercancel','lostpointercapture']){
+ renderer.domElement.addEventListener(event,e=>{if(e.pointerId===mouseFire){mouseFire=null;if(event==='pointercancel')pendingFire=false;}});
+}
 renderer.domElement.addEventListener('pointermove',e=>{if(match.status==='playing'&&(e.buttons||e.pointerType==='mouse')&&match.version!=='0.1')aimAt(e);});
 function inputs(){for(const code of released)if(performance.now()>=(tapUntil.get(code)||0)){keys.delete(code);released.delete(code);tapUntil.delete(code);}const result=Object.fromEntries(maps.map((map,team)=>{
  const active=a=>keys.has(map[a]);
  const u=match.units.find(u=>u.team===team&&u.kind==='tank');
- const c={x:Number(active('right'))-Number(active('left'))+(team===0?stick.x:0),z:Number(active('down'))-Number(active('up'))+(team===0?stick.z:0),fire:active('fire')||(team===0&&pendingFire),turn:Number(active('aimRight'))-Number(active('aimLeft')),rangeDelta:Number(active('far'))-Number(active('near'))};
+ const c={x:Number(active('right'))-Number(active('left'))+(team===0?stick.x:0),z:Number(active('down'))-Number(active('up'))+(team===0?stick.z:0),fire:active('fire')||(team===0&&(pendingFire||mouseFire!==null)),turn:Number(active('aimRight'))-Number(active('aimLeft')),rangeDelta:Number(active('far'))-Number(active('near'))};
  if(team===0&&stickAim&&!c.turn)Object.assign(c,stickAim);
  else if(team===0&&aimPoint&&!c.turn){c.aim=Math.atan2(aimPoint.x-u.x,aimPoint.z-u.z);c.range=Math.hypot(aimPoint.x-u.x,aimPoint.z-u.z);}return [team,c];
 }));for(const team of [0,1])if(pendingOrders[team])result[team].order=pendingOrders[team];pendingOrders={};pendingFire=false;return result;}
-function resize(){const w=viewport.clientWidth,h=viewport.clientHeight;renderer.setSize(w,h);const aspect=w/h,v=Math.max(7.5,11.5/aspect);camera.left=-v*aspect;camera.right=v*aspect;camera.top=v;camera.bottom=-v;camera.updateProjectionMatrix();}new ResizeObserver(resize).observe(viewport);
+function resize(){dirty=true;const w=viewport.clientWidth,h=viewport.clientHeight;renderer.setSize(w,h);const aspect=w/h,v=useGrove?Math.max(5.88,10.78/aspect):Math.max(7.5,11.5/aspect);camera.left=-v*aspect;camera.right=v*aspect;camera.top=v;camera.bottom=-v;camera.updateProjectionMatrix();}new ResizeObserver(resize).observe(viewport);
 function visual(dt,events=[]){
  $('defenseInfo').hidden=match.experiment!=='combined';
  let ti=0;for(const [id,v] of outpostViews){const t=match.outposts?.find(t=>t.id===id),label=$('outpostLabel'+ti++);v.root.visible=!!t;label.hidden=!t||t.hp<=0;if(!t)continue;
@@ -231,7 +311,7 @@ function visual(dt,events=[]){
  }
 
  const floorStamp=match.map+':'+match.navRevision;
- if(floorKey!==floorStamp){
+ if(!useGrove&&floorKey!==floorStamp){
   floorKey=floorStamp;
   for(let row=0,n=0;row<11;row++)for(let col=0;col<19;col++,n++){
    const x=col-9,z=row-5,covered=match.walls.some(w=>w.hp>0&&Math.abs(x-w.x)<w.w/2&&Math.abs(z-w.z)<w.d/2);
@@ -240,13 +320,17 @@ function visual(dt,events=[]){
   }tiles.instanceColor.needsUpdate=true;
  }
 
- for(const v of wallViews.values())v.visible=false;
- for(const w of match.walls)wallViews.get(w.id).visible=w.hp>0;
+ if(art)art.update(match,events);
+ else{
+  for(const v of wallViews.values())v.visible=false;
+  for(const w of match.walls)wallViews.get(w.id).visible=w.hp>0;
+ }
  const lootColors={rocket:0xffb442,rapid:0xbd8aff,repair:0x89f599},lootIds=new Set(match.pickups.map(p=>p.id));
  for(const [id,v] of pickupViews)if(!lootIds.has(id)){scene.remove(v);pickupViews.delete(id);}
  for(const p of match.pickups){let v=pickupViews.get(p.id);if(!v){v=new THREE.Group();mesh(v,hullGeo,lootColors[p.type],0,.25,0,.48,.42,.48);if(p.type==='repair'){box(v,0xffffff,0,.47,0,.32,.025,.09);box(v,0xffffff,0,.48,0,.09,.025,.32);}else{const o=mesh(v,wheelGeo,0xffffff,0,.48,0,.055,.33,.055);o.rotation.z=Math.PI/2;}scene.add(v);pickupViews.set(p.id,v);}v.position.set(p.x,.05+Math.sin(match.time*3)*.06,p.z);v.rotation.y=match.time*.8;}
  for(const u of match.units){const v=unitViews.get(u.id);v.root.visible=u.hp>0;v.root.position.set(u.x,0,u.z);v.body.rotation.y=u.yaw;v.turret.rotation.y=u.turret;v.hp.scale.x=.7*u.hp/u.maxHP;v.hp.position.x=-(.7-v.hp.scale.x)/2;v.halo.visible=u.kind==='tank'&&u.shield>0;
   v.front.visible=!!u.armor&&u.hp>0;v.front.rotation.y=u.yaw;if(u.armor){v.sector.material.color.set(u.armor.charges?0xb4f994:0xff8862);v.sector.material.opacity=u.armor.charges?.42:.16;}v.charges.forEach((pip,i)=>{pip.visible=!!u.armor&&u.hp>0;if(u.armor)pip.material.color.set(i<u.armor.charges?0xe5ffd5:0x70463d);});
+  if(art)continue;
   const missileMode=match.version==='0.3'&&u.shell==='arc';v.launcher.visible=missileMode;v.cannon.visible=v.muzzle.visible=!missileMode;
   if(missileMode){const t=trajectory(match,u);v.launcher.rotation.x=-Math.atan2(t.vy,Math.hypot(t.vx,t.vz)*.6);}
  }
@@ -261,37 +345,33 @@ function visual(dt,events=[]){
  });
  if(match.outposts){const vr=viewport.getBoundingClientRect();match.outposts.forEach((t,i)=>{const label=$('outpostLabel'+i);if(label.hidden)return;const lr=label.getBoundingClientRect(),br=$('baseHealth'+t.team).getBoundingClientRect();if(lr.top<br.bottom&&lr.bottom>br.top&&lr.left<br.right&&lr.right>br.left)label.style.left=(t.team===0?br.right-vr.left+lr.width/2+6:br.left-vr.left-lr.width/2-6)+'px';});}
  const living=new Set(match.shots.map(s=>s.id));
- for(const [id,v] of shotViews)if(!living.has(id)){scene.remove(v);shotViews.delete(id);const mark=marks.get(id);if(mark){scene.remove(mark);marks.delete(id);}}
+ for(const [id,v] of shotViews)if(!living.has(id)){scene.remove(v);shotViews.delete(id);}
  for(const s of match.shots){
-  let v=shotViews.get(s.id);if(!v){v=s.ballistic||s.weapon==='rocket'?createRocket(s.team):new THREE.Mesh(ballGeo,mat(s.weapon==='rapid'?0xbd8aff:s.team===0?0xa6f4ef:0xffb5c4));scene.add(v);shotViews.set(s.id,v);}v.position.set(s.x,s.y,s.z);
+  let v=shotViews.get(s.id);if(!v){v=s.ballistic||s.weapon==='rocket'?createRocket(s.team):new THREE.Mesh(ballGeo,mat(s.weapon==='rapid'?0xbd8aff:s.team===0?0xa6f4ef:0xffb5c4));art?.lightShot(v,s.team);scene.add(v);shotViews.set(s.id,v);}v.position.set(s.x,s.y,s.z);
   if(v.userData.flame){const pose=s.ballistic?projectilePose(s):{vx:s.vx,vy:0,vz:s.vz};rocketDirection.set(pose.vx,pose.vy,pose.vz).normalize();v.quaternion.setFromUnitVectors(rocketAxis,rocketDirection);v.userData.flame.scale.z=2.4+Math.sin(match.time*43)*.6;
    if(match.status==='playing'&&!portrait.matches&&!document.hidden&&dt>0){v.userData.trailClock+=dt;while(v.userData.trailClock>=.045){v.userData.trailClock-=.045;const age=s.ballistic?Math.max(0,s.age-v.userData.trailClock):0,p=s.ballistic?projectilePose(s,age):{x:s.x-s.vx*v.userData.trailClock,y:s.y,z:s.z-s.vz*v.userData.trailClock};const puff=trailPuffs[trailCursor++%trailPuffs.length];Object.assign(puff,{life:.7,x:p.x-rocketDirection.x*.3,y:p.y-rocketDirection.y*.3,z:p.z-rocketDirection.z*.3});}}
   }
-  if(s.ballistic){let mark=marks.get(s.id);if(!mark){mark=new THREE.Mesh(ringGeo,mat(colors[s.team]));mark.rotation.x=-Math.PI/2;mark.scale.setScalar(.8);scene.add(mark);marks.set(s.id,mark);}mark.position.set(s.tx,.04,s.tz);mark.visible=match.experiment==='legacy'||!!warningFor(s);mark.scale.setScalar(s.splash); }
+
  }
- for(const e of events){if(e.type==='baseShieldDisabled'){notice=(e.team===0?'Наша':'Вражеская')+' база открыта';noticeUntil=match.time+4;}if(e.type==='baseBlocked'){baseViews[e.team].shield.material.opacity=.4;}if(e.type==='baseDestroyed'){const f=baseViews[e.team].fx;if(f.age<0){f.age=0;f.root.visible=true;f.ruins.visible=true;endReveal=2.6;beep('baseDestroyed');updateCard();}}if(e.type==='supply_collect'&&e.unitId==='0-0'){notice=e.resourceType==='repair'?`Ремонт +${e.healthEffect}♥`:`Запас +${e.ammoEffect} ракет`;noticeUntil=match.time+4;}if(!['supply','combined'].includes(match.experiment)&&e.type==='collect'&&e.id==='0-0'){notice={rocket:'Найдено: 3 ракеты',rapid:'Найдено: 12 скорострельных',repair:'Ремонт +2♥'}[e.loot];noticeUntil=match.time+4;}if(['fire','towerFire','hit','impact','death','destroy','outpostDestroyed','baseBlocked','collect','shield_absorb','shield_recharge'].includes(e.type)){const fx=new THREE.Mesh(rockGeo,fxMat);fx.position.set(e.x,.2,e.z);fx.scale.setScalar(e.type==='fire'?.18:.32);scene.add(fx);flashes.push({mesh:fx,life:.2});beep(e.type==='fire'&&e.weapon==='arc'?'launch':e.type);if(e.type==='impact'&&e.r){fx.scale.setScalar(.4);flashes.at(-1).life=.35;const wave=new THREE.Mesh(ringGeo,fxMat);wave.rotation.x=-Math.PI/2;wave.position.set(e.x,.04,e.z);wave.scale.setScalar(.25);scene.add(wave);flashes.push({mesh:wave,life:.35});}}}
+ for(const e of events){if(e.type==='baseShieldDisabled'){notice=(e.team===0?'Наша':'Вражеская')+' база открыта';noticeUntil=match.time+4;}if(e.type==='baseBlocked'){baseViews[e.team].shield.material.opacity=.4;}if(e.type==='baseDestroyed'){const f=baseViews[e.team].fx;if(f.age<0){f.age=0;f.root.visible=true;f.ruins.visible=true;endReveal=2.6;beep('baseDestroyed');updateCard();}}if(e.type==='supply_collect'&&e.unitId==='0-0'){notice=e.resourceType==='repair'?`Ремонт +${e.healthEffect}♥`:`Запас +${e.ammoEffect} ракет`;noticeUntil=match.time+4;}if(!['supply','combined'].includes(match.experiment)&&e.type==='collect'&&e.id==='0-0'){notice={rocket:'Найдено: 3 ракеты',rapid:'Найдено: 12 скорострельных',repair:'Ремонт +2♥'}[e.loot];noticeUntil=match.time+4;}if(['fire','towerFire','hit','impact','death','destroy','outpostDestroyed','baseBlocked','collect','shield_absorb','shield_recharge'].includes(e.type)){const fx=new THREE.Mesh(rockGeo,fxMat);fx.position.set(e.x,.2,e.z);fx.scale.setScalar(e.type==='fire'?.18:.32);art?.burst(fx);scene.add(fx);flashes.push({mesh:fx,life:.2});beep(e.type==='fire'&&e.weapon==='arc'?'launch':e.type);if(e.type==='impact'&&e.r){fx.scale.setScalar(.4);flashes.at(-1).life=.35;const wave=new THREE.Mesh(ringGeo,fxMat);wave.rotation.x=-Math.PI/2;wave.position.set(e.x,.04,e.z);wave.scale.setScalar(.25);scene.add(wave);flashes.push({mesh:wave,life:.35});}}}
  if(match.status==='playing'||match.status==='finished')for(let i=flashes.length-1;i>=0;i--){const f=flashes[i];f.life-=dt;f.mesh.scale.multiplyScalar(1+dt*4);if(f.life<=0){scene.remove(f.mesh);flashes.splice(i,1);}}
  animateRocketTrail(dt);animateBaseFX(dt);
  const tanks=[0,1].map(team=>match.units.find(u=>u.team===team&&u.kind==='tank'));
- [aimRing,aimRing2].forEach((ring,i)=>{const u=tanks[i],t=trajectory(match,u);ring.visible=match.version==='0.3'&&u.hp>0&&match.status==='playing'&&u.shell==='arc';ring.position.set(t.x,.04,t.z);ring.scale.setScalar(.75);});
- dots.visible=false;
- if(match.version==='0.3'&&match.status==='playing'&&tanks[0].hp>0&&tanks[0].shell==='arc'){
-  const u=tanks[0],t=trajectory(match,u);dots.visible=true;
-  for(let i=0;i<18;i++){const f=(i+1)/18;dummy.position.set(t.ox+(t.x-t.ox)*(.6*f+.4*f*f),t.heightAt(f*t.time),t.oz+(t.z-t.oz)*(.6*f+.4*f*f));dummy.scale.setScalar(.4);dummy.updateMatrix();dots.setMatrixAt(i,dummy.matrix);}dots.instanceMatrix.needsUpdate=true;
- }
+ updateSight(tanks[0]);
  const describe=(team)=>{const u=tanks[team],mins=match.units.filter(v=>v.team===team&&v.kind==='minion'&&v.hp>0).length;return `БАЗА ${match.bases[team].hp}/${match.cfg.baseHP} · ТАНК ${u.hp>0?u.hp+'♥':Math.max(0,u.respawn).toFixed(1)+'с'} · МИНЬОНЫ ${mins}/${match.cfg.minions}${match.outposts?'\n'+(match.bases[team].protected?'Защита: 2 ДОТа':'База открыта · '+match.outposts.filter(t=>t.team===team&&t.hp>0).length+' ДОТ'):''}${u.armor?'\nБРОНЯ '+u.armor.charges+'/2'+(u.armor.charges<2?' · '+Math.max(0,ARMOR.rechargeSeconds-(match.time-u.armor.lastHit)).toFixed(1)+'с / '+Math.max(0,ARMOR.rechargeDistance-u.armor.moved).toFixed(1)+'м':''):''}`;};
  $('blueScore').textContent=describe(0);$('pinkScore').textContent=describe(1);
  $('status').textContent=match.status==='playing'?`v${match.version} · ${Math.floor(match.time)}с`:match.status==='finished'?'БАЗА РАЗРУШЕНА':'ЛОКАЛЬНЫЙ БОЙ';
- $('rules').textContent=`v${match.version} · ${match.experiment!=='legacy'?PROFILES[match.experiment].label+' · '+(MAPS[match.map]?.label||'Два пути'):match.map==='maze'?'Лабиринт':'Полосы'} · ${match.bot?'Бирюзовый vs AI':'Два человека / одна клавиатура'}`;
+ $('rules').textContent=`v${match.version} · ${match.experiment!=='legacy'?PROFILES[match.experiment].label+' · '+(MAPS[match.map]?.label||'Два пути'):match.map==='grove'?'Солнечная роща':match.map==='maze'?'Лабиринт':'Полосы'} · ${match.bot?'Бирюзовый vs AI':'Два человека / одна клавиатура'}`;
  $('arc').textContent=tanks[0].high?'ВЫСОКАЯ':'НИЗКАЯ';
  const weaponName=u=>({arc:'РАКЕТНАЯ ДУГА',direct:'ПРЯМОЙ',rocket:`ПРЯМАЯ РАКЕТА ×${u.ammo.rocket}`,rapid:`СКОРОСТР. ×${u.ammo.rapid}`}[u.shell]);
  $('shell').textContent=tanks[0].shell==='rapid'?'СКОРОСТР.':'СНАРЯД';$('shell').setAttribute('aria-pressed',String(['direct','rapid'].includes(tanks[0].shell)));$('rocketSelect').setAttribute('aria-pressed',String(['arc','rocket'].includes(tanks[0].shell)));$('rocketSelect').textContent=tanks[0].shell==='rocket'?`РАКЕТА ×${tanks[0].ammo.rocket}`:'РАКЕТА';$('fireLabel').textContent=fireGesture?'ОТПУСТИ':tanks[0].cooldown>0?tanks[0].cooldown.toFixed(1)+'с':'ОГОНЬ';$('arc').disabled=tanks[0].shell!=='arc';
  for(const team of [0,1])$('ammo'+team).textContent=`${team+1}: ${weaponName(tanks[team])}`;
  $('status').textContent+=match.version==='0.3'&&match.status==='playing'?` · ${tanks[0].shell==='arc'?(tanks[0].high?'ВЫСОКАЯ':'НИЗКАЯ')+' '+tanks[0].range.toFixed(1)+'м':weaponName(tanks[0])}`:'';
- if(match.bot&&match.status==='playing')$('status').textContent+=` · AI: ${tanks[1].intent==='defend'?'ЗАЩИТА':'АТАКА'}`;
+ if(match.bot&&match.status==='playing'&&match.map!=='grove')$('status').textContent+=` · AI: ${tanks[1].intent==='defend'?'ЗАЩИТА':'АТАКА'}`;
  if(notice&&match.time<noticeUntil)$('status').textContent+=` · ${notice}`;
  $('hint').textContent=match.version==='0.1'?'WASD / Пробел · Стрелки / Enter · Esc — пауза':`Q/E · ,/. башни | v${match.version}${match.version==='0.3'?' · R/F и / Shift дальность · T/\\ дуга · G/− снаряд':''} · касание поля: прицел`;
  updateStudyHUD(tanks);
+ if(art)art.hud(match,tanks,events);
  $('stats').textContent=`${renderer.info.render.calls} calls · ${renderer.info.render.triangles} triangles`;
  viewport.dataset.snapshot=JSON.stringify({version:match.version,experiment:match.experiment,teamOrders:match.teamOrders,map:match.map,status:match.status,time:match.time,winner:match.winner,bases:match.bases.map(b=>b.hp),baseShields:match.bases.map(b=>!!b.protected),outposts:match.outposts,units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,ammo:u.ammo,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries});
 }
@@ -303,10 +383,29 @@ $('compare').textContent='L0 — исходные «Два пути»';$('compar
 for(const id of ['fun','clarity','controlRating','feedbackNote'])$(id).addEventListener('change',()=>{if(!run)return;const rating=id=>{const n=Number($(id).value);return n>=1&&n<=7&&Number.isInteger(n)?n:null;};run.feedback={fun:rating('fun'),clarity:rating('clarity'),control:rating('controlRating'),note:$('feedbackNote').value.slice(0,500)};runStore.put(run);});
 $('exportRuns').addEventListener('click',()=>{if(run)runStore.put(run);$('exportPreview').hidden=false;$('exportPreview').value=runStore.export();const blob=new Blob([runStore.export()],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='tanchiki-results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);});$('clearRuns').addEventListener('click',()=>{runStore.clear();updateCard();});
 window.addEventListener('pagehide',()=>{if(run)runStore.put(run);});
-updateCard();resize();visual(0);
-Object.defineProperty(window,'hybrid',{get:()=>({version:match.version,map:match.map,status:match.status,time:match.time,winner:match.winner,bot:match.bot,bases:match.bases.map(b=>({team:b.team,hp:b.hp})),units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,ammo:u.ammo,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles})});
+function begin(){
+ updateCard();resize();visual(0);last=performance.now();
+ requestAnimationFrame(frame);
+}
+if(useGrove){
+ document.querySelector('main').inert=true;
+ $('play').disabled=true;
+ $('title').textContent='Загружаем карту…';
+ import('./grove/grove-play.mjs?v=4')
+ .then(module=>module.mount({scene,scenery,renderer,sun,match,unitViews,baseViews,mapRoad,camera,outpostViews}))
+ .then(result=>{
+  art=result;viewport.dataset.tank='grove';$('difficulty').value=match.cfg.difficulty||difficulty;$('difficulty').addEventListener('change',()=>reset('variant_change'));$('map').value=match.map;
+  begin();document.querySelector('main').inert=false;
+ }).catch(error=>{
+  console.error(error);$('title').textContent='Карта не загрузилась';
+  $('message').textContent='Обнови страницу. Если ошибка повторится, открой обычную тестовую версию.';
+ });
+}else begin();
+Object.defineProperty(window,'hybrid',{get:()=>({difficulty:match.cfg.difficulty,version:match.version,map:match.map,status:match.status,time:match.time,winner:match.winner,bot:match.bot,bases:match.bases.map(b=>({team:b.team,hp:b.hp})),units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,ammo:u.ammo,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles})});
 function frame(now){
  const dt=Math.min((now-last)/1000,.1);last=now;let events=[];
+ if(art&&!dirty&&match.status!=='playing'&&endReveal<=0){requestAnimationFrame(frame);return;}
+ dirty=false;
  if(portrait.matches&&match.status==='playing')pause();
  if(match.status==='playing'){
   accumulator+=dt;
@@ -314,4 +413,4 @@ function frame(now){
   if(match.status==='finished'){finalize(match.winner===null?'draw':'base_destroyed');clearInput();updateCard();}else if(run&&Math.floor(match.time)!==lastSavedSecond){lastSavedSecond=Math.floor(match.time);runStore.put(run);}
  }else accumulator=0;
  visual(dt,events);renderer.render(scene,camera);requestAnimationFrame(frame);
-}requestAnimationFrame(frame);
+}

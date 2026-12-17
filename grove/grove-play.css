@@ -1,0 +1,85 @@
+:root{background:#0d2523;color:#fcfff1;font:14px system-ui,sans-serif;--lime:#c3f770}
+main{max-width:1850px}
+header{gap:9px}
+header strong{font-weight:950;font-size:20px;letter-spacing:1px;color:var(--lime)}
+header small{color:#b9d3ca}
+header label{font-size:12px;font-weight:650}
+button,select{background:#1b3935;border:1px solid #466158;border-radius:12px;font-weight:600}
+button:hover,select:hover{background:#315149}
+button[aria-pressed=true]{color:var(--lime)}
+#ammo0{color:#73e9e6}
+#ammo1{color:#ff96ae}
+input{accent-color:#62b580}
+#stats{display:none}
+body[data-overlay=true] :is(.scoreboard,.base-health,.outpost-label,#ordersPanel,#supplyStatus,.supply-point){visibility:hidden}
+#overlay{background:linear-gradient(90deg,#06141249,transparent 65%);align-items:flex-start;justify-content:flex-start;touch-action:pan-y;padding:clamp(15px,3vw,52px)}
+#overlay .card{margin:auto 0;width:400px;border-radius:25px;background:linear-gradient(130deg,#143632fb,#0d2524fb);color:#fcfff0;box-shadow:0 18px 45px #041e1a5c,inset 0 1px 1px #ffffff32;padding:26px}
+#overlay .eyebrow{color:var(--lime);font-weight:800;letter-spacing:2px;text-transform:uppercase;font-size:11px}
+#overlay h1{font-size:34px;line-height:1.08;letter-spacing:-1.1px;margin:10px 0}
+#overlay .card p,#overlay #defenseInfo{color:#d7e8de;font-size:14px;line-height:1.44;margin:10px 0}
+#overlay #experimentInfo,#overlay #defenseInfo{font-size:13px;color:#b7d6c8}
+#overlay #experimentSetup{margin:17px 0 12px}
+#experimentSetup label{align-items:center;font-weight:700}
+#experimentSetup select{min-width:0;max-width:77%;font-size:13px}
+#overlay #setupError{color:#ffcc7c}
+#play{border:none;background:var(--lime);color:#142d24;box-shadow:inset 0 -3px #72bd48;font-weight:850;min-height:53px;font-size:17px;margin:3px 0 13px}
+#play:hover{background:#dbffa1}
+#overlay details{font-size:13px;color:#d2e5d6}
+#overlay summary{padding:9px 0;cursor:pointer;font-weight:600}
+#overlay details+details{border-top:1px solid #ffffff17}
+#overlay details label{display:flex;justify-content:space-between;margin-bottom:8px}
+#overlay details button{font-size:11px}
+#viewport{border-radius:18px}
+footer{justify-content:center;color:#bcd9ce}
+@media(max-width:1220px){header>div{max-width:125px}header small{display:none}header{gap:5px}header button,header select{font-size:11px;padding:4px 6px}}
+@media(max-width:1050px){header strong{font-size:13px}header .ammo-key{display:none}header>div{max-width:100px}header label{font-size:11px}}
+@media(max-width:790px){header>div{display:none}header{justify-content:space-between}header label:not(.bot-label){font-size:0}header #map{max-width:132px}main{padding-inline:max(5px,env(safe-area-inset-left)) max(5px,env(safe-area-inset-right))}}
+@media(max-height:550px){
+ #overlay{padding:9px}
+ #overlay .card{padding:14px 18px;width:376px;border-radius:18px}
+ #overlay h1{margin:4px 0;font-size:23px}
+ #overlay .card p,#overlay #experimentInfo,#overlay #defenseInfo{margin:4px 0;font-size:12px;line-height:1.25}
+ #overlay #experimentSetup,#overlay #experimentSetup label{margin:4px 0}
+ #play{min-height:46px;margin:2px 0 4px}
+ #overlay summary{padding:5px 0}
+ footer{display:none}
+ #viewport{border-radius:10px}
+}
+@media(max-height:550px),(max-width:900px){
+ .base-health{width:80px;font-size:10px;padding:3px 4px;border-width:1px;border-radius:6px}
+ .base-health .health-track{height:5px;margin-top:3px}
+ #ordersPanel{left:6px;right:6px}
+ #ordersPanel button{font-size:10px;padding:3px}
+ #supplyStatus{max-width:52%;font-size:10px}
+ body[data-experiment="combined"] #ordersPanel{top:66px}
+ body[data-experiment="combined"] #overlay #defenseInfo{font-size:11px;padding:3px}
+ #overlay .card:has(#experiment option[value="combined"]:checked) #message{display:none}
+ #overlay .card:has(#experiment option[value="combined"]:checked) #play{position:sticky;bottom:0}
+}
+@media(max-height:370px){
+ .scoreboard>span{padding:3px;font-size:9px}
+ body[data-experiment="combined"] #ordersPanel{top:52px}
+ .base-health{width:58px;font-size:8px}
+ #overlay #play{position:sticky;bottom:0}
+}
+
+#quickKeys{font-size:12px;color:#cce9dd;line-height:1.4;margin:0 0 10px}
+#skillRow select{width:54%}
+#viewport canvas{cursor:crosshair}
+.ammo-key{position:relative;overflow:hidden}
+.ammo-key::after{content:'';position:absolute;bottom:0;left:0;height:3px;width:var(--progress,100%);background:currentColor}
+.damageNumber,#groveSignal{position:absolute;pointer-events:none;z-index:3;font-size:17px;font-weight:900;text-shadow:0 2px 2px #26150c,0 0 4px #53251a;transform:translate(-50%,-100%)}
+#groveSignal{top:15%;left:50%;border-radius:10px;background:#5d311bec;color:#ffefaf;padding:7px 14px;font-size:13px}
+.base-health.underFire{border-color:#faad58;background:#7f3220f2}
+@media(max-height:550px){
+ #quickKeys{display:none}
+ #overlay .card:has(#skillRow:not([hidden])) #message{display:none}
+ #groveSignal{font-size:10px;top:21%;padding:4px 8px}
+ .damageNumber{font-size:12px}
+ #skillRow select{width:57%}
+}
+#matchTotals{display:flex;justify-content:space-between;gap:12px;margin:14px 0;color:#bfd1c8;font-size:11px}
+#matchTotals strong{display:block;font-size:21px;letter-spacing:-.4px;color:#f6ffd9}
+#matchTotals div:nth-child(2) strong{color:#84f2db}
+#matchTotals+#experimentSetup{margin-top:6px}
+@media(max-height:550px){#matchTotals{margin:6px 0}#matchTotals strong{font-size:16px}}
