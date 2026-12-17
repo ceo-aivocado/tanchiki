@@ -85,15 +85,18 @@ export async function openRoom(api){
  const home=document.createElement('a')
  home.id='exitRoom';home.href='./';home.textContent='Выйти из комнаты'
  controls.after(home)
- $('inviteText').value=url.href
+ // A host who opened a legacy GitHub bookmark keeps their browser session,
+ // but new Cloudflare invitations always launch the game on the Worker.
+ const inviteURL=relay?new URL('/'+url.search+url.hash,'https://tanchiki-duels.duel-relay.workers.dev').href:url.href
+ $('inviteText').value=inviteURL
  async function copy(){
-  try{await navigator.clipboard.writeText(url.href);$('copyHint').textContent='Ссылка скопирована. Отправь её другу.'}
+  try{await navigator.clipboard.writeText(inviteURL);$('copyHint').textContent='Ссылка скопирована. Отправь её другу.'}
   catch{$('inviteText').hidden=false;$('inviteText').select();$('copyHint').textContent='Скопируй выделенную ссылку.'}
  }
  $('copyInvite').onclick=copy
  $('sendInvite').hidden=!navigator.share
  $('sendInvite').onclick=async()=>{
-  try{await navigator.share({title:'Танчики · Крепости',text:'Сыграем один на один?',url:url.href})}
+  try{await navigator.share({title:'Танчики · Крепости',text:'Сыграем один на один?',url:inviteURL})}
   catch(e){if(e.name!=='AbortError')copy()}
  }
  function paint(){

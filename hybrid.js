@@ -588,7 +588,7 @@ async function connectRoom(){
  $('play').disabled=true;
  $('title').textContent='Подключение…';$('message').textContent='';$('play').textContent='Соединяемся…';
  try{
-  const {openRoom}=await import('./pvp-room.mjs?v=2');
+  const {openRoom}=await import('./pvp-room.mjs?v=3');
   room=await openRoom({
    game:()=>match,portrait:()=>waitingForTurn(),
    unlock(){
@@ -627,7 +627,8 @@ if(useGrove){
   if(online)connectRoom();
   else{
    const invite=document.createElement('a');
-   invite.href='?pvp=1';invite.id='createRoom';invite.textContent='Играть с другом · 1 × 1';
+   invite.href=location.hostname==='ceo-aivocado.github.io'?'https://tanchiki-duels.duel-relay.workers.dev/?pvp=1':'?pvp=1';
+   invite.id='createRoom';invite.textContent='Играть с другом · 1 × 1';
    $('play').after(invite);
   }
  }).catch(error=>{
