@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-import {createMatch,handlingLimits,applyHandling,start,setPaused,step,trajectory,projectilePose,VERSIONS,availableWeapons} from './hybrid-state.mjs?v=grove-13';
+import {createMatch,handlingLimits,applyHandling,weaponCooldown,start,setPaused,step,trajectory,projectilePose,VERSIONS,availableWeapons} from './hybrid-state.mjs?v=grove-14';
 import {BUILD_ID,DEFENSE,PROFILES,ARMOR,MAPS,mapRoad,supplyForecast,parseSeed} from './hybrid-experiments.mjs?v=20261008-t040-1';
 import {createRun,recordStep,recordEvent,finishRun,createStore} from './hybrid-session.mjs?v=20261008-t040-1';
 const $=id=>document.getElementById(id),viewport=$('viewport');
@@ -188,7 +188,7 @@ function updateSight(u){
  const arc=u.shell==='arc',pixelScale=(camera.right-camera.left)/Math.max(1,viewport.clientWidth);
  const size=Math.max(arc?1:.59,pixelScale*(arc?29:19));
  sight.scale.setScalar(size);
- sight.material.opacity=u.cooldown>0?.72:1;
+ sight.material.opacity=weaponCooldown(u)>0?.72:1;
  if(arc){
   const t=trajectory(match,u),stop=arcStop(t);
   if(stop){
@@ -591,24 +591,30 @@ function visual(dt,events=[]){
  if(!twin()){
   $('arc').textContent=tanks[myTeam()].high?'ВЫСОКАЯ':'НИЗКАЯ';
  }
+ const seconds=t=>(Math.ceil(t*10)/10).toFixed(1).replace('.',',')+' с';
  const weaponName=u=>({arc:'РАКЕТНАЯ ДУГА',direct:'ПРЯМОЙ',rocket:`ПРЯМАЯ РАКЕТА ×${u.ammo.rocket}`,rapid:`СКОРОСТР. ×${u.ammo.rapid}`}[u.shell]);
  if(twin()&&$('rocketLabel')){
   const p=tanks[myTeam()];
   for(const [pad,name,label] of [[fireButton,'Пушка','fireLabel'],[rocketPad,'Ракета','rocketLabel']]){
    const g=fireGesture?.pad===pad?fireGesture:null;
    const extra=pad===rocketPad?p.ammo.rocket:p.ammo.rapid;
-   const text=g?.cancel?'Отмена':p.cooldown>0?p.cooldown.toFixed(1)+' с':name+(extra?' ×'+extra:'');
+   const remaining=weaponCooldown(p,padWeapon(pad,p));
+   const text=g?.cancel?'Отмена':remaining>0?seconds(remaining):name+(extra?' ×'+extra:'');
    if($(label).textContent!==text)$(label).textContent=text;
-   pad.classList.toggle('cooling',p.cooldown>0);
+   pad.classList.toggle('cooling',remaining>0);
    pad.removeAttribute('aria-pressed');
   }
  }else{
   $('shell').textContent=tanks[myTeam()].shell==='rapid'?'СКОРОСТР.':'СНАРЯД';$('shell').setAttribute('aria-pressed',String(['direct','rapid'].includes(tanks[myTeam()].shell)));$('rocketSelect').setAttribute('aria-pressed',String(['arc','rocket'].includes(tanks[myTeam()].shell)));
   // Keep the icon and draggable knob when a wide viewport becomes narrow.
-  ($('rocketLabel')||rocketPad).textContent=tanks[myTeam()].shell==='rocket'?`РАКЕТА ×${tanks[myTeam()].ammo.rocket}`:'РАКЕТА';$('fireLabel').textContent=fireGesture?'ОТПУСТИ':tanks[myTeam()].cooldown>0?tanks[myTeam()].cooldown.toFixed(1)+'с':'ОГОНЬ';$('arc').disabled=tanks[myTeam()].shell!=='arc';
+  const p=tanks[myTeam()],remaining=weaponCooldown(p);
+  ($('rocketLabel')||rocketPad).textContent=p.rocketCooldown>0?seconds(p.rocketCooldown):p.shell==='rocket'?`РАКЕТА ×${p.ammo.rocket}`:'РАКЕТА';
+  $('fireLabel').textContent=fireGesture?'ОТПУСТИ':remaining>0?seconds(remaining):'ОГОНЬ';$('arc').disabled=tanks[myTeam()].shell!=='arc';
  }
  $('ammo1').hidden=match.bot||online;
  for(const team of [0,1])$('ammo'+team).textContent=`${team+1}: ${weaponName(tanks[team])}`;
+ const launcher=tanks[myTeam()].rocketCooldown;
+ if(!twin()&&match.version==='0.3'&&match.status==='playing'&&launcher>0)$('status').textContent+=' · Ракета через '+seconds(launcher);
  $('status').textContent+=match.version==='0.3'&&match.status==='playing'?` · ${tanks[myTeam()].shell==='arc'?(tanks[myTeam()].high?'ВЫСОКАЯ':'НИЗКАЯ')+' '+tanks[myTeam()].range.toFixed(1)+'м':weaponName(tanks[myTeam()])}`:'';
  if(!useGrove&&match.bot&&match.status==='playing'&&match.map!=='grove')$('status').textContent+=` · AI: ${tanks[1].intent==='defend'?'ЗАЩИТА':'АТАКА'}`;
  if(notice&&match.time<noticeUntil)$('status').textContent+=` · ${notice}`;
@@ -620,7 +626,7 @@ function visual(dt,events=[]){
   $('order0').setAttribute('aria-label',myTeam()?'Маршрут Рубина':'Маршрут Бирюзы');
  }
  $('stats').textContent=`${renderer.info.render.calls} calls · ${renderer.info.render.triangles} triangles`;
- viewport.dataset.snapshot=JSON.stringify({version:match.version,experiment:match.experiment,teamOrders:match.teamOrders,map:match.map,status:match.status,time:match.time,winner:match.winner,bases:match.bases.map(b=>b.hp),baseShields:match.bases.map(b=>!!b.protected),outposts:match.outposts,units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,ammo:u.ammo,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries});
+ viewport.dataset.snapshot=JSON.stringify({version:match.version,experiment:match.experiment,teamOrders:match.teamOrders,map:match.map,status:match.status,time:match.time,winner:match.winner,bases:match.bases.map(b=>b.hp),baseShields:match.bases.map(b=>!!b.protected),outposts:match.outposts,units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,ammo:u.ammo,cooldown:u.cooldown,rocketCooldown:u.rocketCooldown,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries});
 }
 function finalize(reason){if(run&&!run.finishReason){finishRun(run,match,reason);runStore.put(run);}}
 function queueOrder(team){if(online)team=0;if(!['orders','combined'].includes(match.experiment)||match.status!=='playing'||(match.bot&&team===1))return;const choices=['split','up','down'],current=pendingOrders[team]||match.teamOrders[online?myTeam():team];pendingOrders[team]=choices[(choices.indexOf(current)+1)%3];if(fireGesture){fireGesture=null;centerPad();} }
@@ -672,10 +678,10 @@ function setRoomHandling(values){
 function showHandling(){
  const panel=$('speedPanel'),guest=online&&room?.guest;
  const locked=online&&(!room||guest||room.ready);
- $('speedNote').textContent=guest?'Скорость обоих танков выбирает создатель комнаты.':
+ $('speedNote').textContent=guest?'Настройки обоих танков выбирает создатель комнаты.':
   locked?'После подтверждения готовности настройки закрыты.':
   online?'Настройки действуют для обоих игроков.':'Настройки действуют для тебя и соперника.';
- for(const key of ['move','turn']){
+ for(const key of Object.keys(handlingLimits)){
   const input=$(key+'Speed');
   input.disabled=locked;input.value=handling[key];input.oninput();
  }
@@ -692,38 +698,41 @@ function setupHandling(){
  eyebrow.before(row);row.append(eyebrow);
  const button=document.createElement('button');
  button.id='speedOpen';button.setAttribute('aria-controls','speedPanel');
- button.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Скорость';
+ button.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Настройки';
  button.onclick=showHandling;row.append(button);
  const panel=document.createElement('section');
  panel.hidden=true;panel.id='speedPanel';panel.className='card';
  panel.setAttribute('aria-labelledby','speedTitle');
- panel.innerHTML=`<h2 id="speedTitle">Скорость танка</h2>
+ panel.innerHTML=`<h2 id="speedTitle">Настройки танка</h2>
  <p id="speedNote"></p>
  <label for="moveSpeed">Движение <output id="moveValue" for="moveSpeed"></output></label>
  <input id="moveSpeed" type="range">
  <label for="turnSpeed">Поворот башни <output id="turnValue" for="turnSpeed"></output></label>
  <input id="turnSpeed" type="range">
+ <label for="reloadSpeed">Перезарядка ракеты <output id="reloadValue" for="reloadSpeed"></output></label>
+ <input id="reloadSpeed" type="range">
  <div class="speedActions"><button id="speedReset">Сбросить</button><button id="speedDone">Готово</button></div>`;
  overlay.append(panel);
- for(const key of ['move','turn']){
+ for(const key of Object.keys(handlingLimits)){
   const input=$(key+'Speed'),{min,max,step}=handlingLimits[key];
   Object.assign(input,{min,max,step});
   input.oninput=()=>{
-   const text=key==='move'?input.value+'%':input.value+'°/с';
+   const text=key==='reload'?input.value.replace('.',',')+' с':key==='move'?input.value+'%':input.value+'°/с';
    $(key+'Value').value=text;
    input.setAttribute('aria-valuetext',text);
    input.style.setProperty('--fill',100*(input.valueAsNumber-min)/(max-min)+'%');
   };
  }
  $('speedReset').onclick=()=>{
-  for(const key of ['move','turn']){
+  for(const key of Object.keys(handlingLimits)){
    const input=$(key+'Speed');input.value=handlingLimits[key].initial;input.oninput();
   }
  };
  $('speedDone').onclick=()=>{
   if(!$('moveSpeed').disabled&&(!online||room&&!room.guest&&!room.ready)){
-   const values={move:$('moveSpeed').valueAsNumber,turn:$('turnSpeed').valueAsNumber};
-   if(values.move!==handling.move||values.turn!==handling.turn){
+   const settings=Object.keys(handlingLimits);
+   const values=Object.fromEntries(settings.map(key=>[key,$(key+'Speed').valueAsNumber]));
+   if(settings.some(key=>values[key]!==handling[key])){
     handling=applyHandling(match,values);
     if(run)recordEvent(run,{type:'handling',...handling},match.time);
     try{localStorage.setItem(handlingKey,JSON.stringify(handling));}catch{}
@@ -737,7 +746,7 @@ async function connectRoom(){
  $('play').disabled=true;
  $('title').textContent='Подключение…';$('message').textContent='';$('play').textContent='Соединяемся…';
  try{
-  const {openRoom}=await import('./pvp-room.mjs?v=5');
+  const {openRoom}=await import('./pvp-room.mjs?v=6');
   room=await openRoom({
    game:()=>match,handling:()=>handling,setHandling:setRoomHandling,portrait:()=>waitingForTurn(),
    unlock(){
@@ -768,7 +777,7 @@ if(useGrove){
  document.querySelector('main').inert=true;
  $('play').disabled=true;
  $('title').textContent='Загружаем карту…';
- import('./grove/grove-play.mjs?v=18')
+ import('./grove/grove-play.mjs?v=19')
  .then(module=>module.mount({scene,scenery,renderer,sun,match,unitViews,baseViews,mapRoad,camera,outpostViews,rocketLabel}))
  .then(result=>{
   art=result;viewport.dataset.tank='grove';$('difficulty').value=match.cfg.difficulty||difficulty;$('difficulty').addEventListener('change',()=>reset('variant_change'));$('map').value=match.map;
@@ -785,7 +794,7 @@ if(useGrove){
   $('message').textContent='Обнови страницу. Если ошибка повторится, открой обычную тестовую версию.';
  });
 }else begin();
-Object.defineProperty(window,'hybrid',{get:()=>({handling:{...handling},difficulty:match.cfg.difficulty,version:match.version,map:match.map,status:match.status,time:match.time,winner:match.winner,bot:match.bot,bases:match.bases.map(b=>({team:b.team,hp:b.hp})),units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,ammo:u.ammo,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles})});
+Object.defineProperty(window,'hybrid',{get:()=>({handling:{...handling},difficulty:match.cfg.difficulty,version:match.version,map:match.map,status:match.status,time:match.time,winner:match.winner,bot:match.bot,bases:match.bases.map(b=>({team:b.team,hp:b.hp})),units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,ammo:u.ammo,cooldown:u.cooldown,rocketCooldown:u.rocketCooldown,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles})});
 function frame(now){
  const dt=Math.min((now-last)/1000,.1);last=now;let events=[];
  if(art&&!dirty&&match.status!=='playing'&&endReveal<=0){requestAnimationFrame(frame);return;}

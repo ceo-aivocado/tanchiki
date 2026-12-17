@@ -16,7 +16,7 @@ const cleanControl=c=>{
 const round=v=>Number.isFinite(v)?Math.round(v*1000)/1000:v
 // The static geometry, spawn points and navigation graph are already on both
 // devices. Ship only changing fields, keeping the same scene objects in place.
-const fields=['x','z','yaw','turret','vx','vz','hp','shield','respawn','cooldown','range','high','shell','ammo','armor','assignedLane','stage']
+const fields=['x','z','yaw','turret','vx','vz','hp','shield','respawn','cooldown','range','high','shell','ammo','armor','assignedLane','stage','rocketCooldown']
 function snapshot(m,events){
  return {t:round(m.time),revision:m.navRevision,winner:m.winner,finished:m.status==='finished',paused:m.status==='paused',
   u:m.units.map(u=>fields.map(k=>round(u[k]))),
@@ -25,7 +25,7 @@ function snapshot(m,events){
   supply:m.supply.nextSpawn,pickups:m.pickups,events}
 }
 function receiveState(m,s,animate){
- if(!Array.isArray(s.u)||s.u.length!==m.units.length||!Number.isFinite(s.t)||!Array.isArray(s.shots)||s.shots.length>256||!Array.isArray(s.events)||s.events.length>512)throw Error('state')
+ if(!Array.isArray(s.u)||s.u.length!==m.units.length||s.u.some(row=>!Array.isArray(row)||row.length<fields.length)||!Number.isFinite(s.t)||!Array.isArray(s.shots)||s.shots.length>256||!Array.isArray(s.events)||s.events.length>512)throw Error('state')
  m.time=s.t;m.navRevision=s.revision;m.teamOrders=s.orders;m.pickups=s.pickups;m.supply.nextSpawn=s.supply
  const paths=[]
  function track(obj,old){
@@ -187,12 +187,16 @@ export async function openRoom(api){
   if(!host&&p.type==='handling'&&m.status!=='playing'){
    ready=otherReady=false
    api.setHandling(p.handling)
-   reason='Создатель изменил скорость. Подтверди готовность.'
+   reason='Создатель изменил настройки. Подтверди готовность.'
    paint();return
   }
   if(p.type==='ready'&&m.status!=='playing'){
+   if(!Number.isFinite(p.handling?.reload)){
+    reason='У соперника старая версия игры. Попроси его обновить страницу и снова открыть приглашение.'
+    paint();return
+   }
    // A ready message and a settings change can cross in flight.
-   if(host&&p.handling&&(p.handling.move!==api.handling().move||p.handling.turn!==api.handling().turn))return
+   if(host&&p.handling&&(p.handling.move!==api.handling().move||p.handling.turn!==api.handling().turn||p.handling.reload!==api.handling().reload))return
    otherReady=true;paint();tryStart();return
   }
   if(!host&&p.type==='start'&&ready&&m.status!=='playing'&&Number.isSafeInteger(p.id)){

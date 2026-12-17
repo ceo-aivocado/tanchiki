@@ -205,8 +205,16 @@ body:not([data-version="0.3"]) #speedOpen{display:none}
  #overlay #speedPanel{padding:13px 18px}
  #overlay #speedNote{margin:5px 0 8px;font-size:12px}
  #speedTitle{font-size:20px}
- #speedPanel input{margin:0}
+ #speedPanel input{height:38px;margin:0}
  #speedRow .eyebrow{letter-spacing:1.1px;font-size:10px}
  #speedOpen{padding-inline:10px}
  #overlay:has(#speedPanel:not([hidden])){padding:5px max(10px,env(safe-area-inset-left))}
+}
+
+@media(max-height:360px) and (orientation:landscape){
+ #overlay #speedPanel{padding:9px 16px;width:min(480px,100%)}
+ #speedPanel label{font-size:14px}
+ #speedPanel input{height:32px}
+ #overlay #speedNote{margin:3px 0 5px}
+ .speedActions{margin-top:2px}
 }

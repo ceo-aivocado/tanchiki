@@ -1,6 +1,6 @@
 import {PROFILES,STUDY,DEFENSE,outpostPositions,ARMOR,SUPPLY,MAPS,abcMapId,mapWalls,studyWalls,routePoints} from './hybrid-experiments.mjs?v=20261008-t040-1';
 // Pure, deterministic local simulation. No DOM/Three/network authority claimed.
-export const CONFIG=Object.freeze({width:20,height:12,seed:20261006,baseHP:30,tankHP:5,minionHP:2,minions:2,tankRespawn:4,minionRespawn:6.5,speed:3.2,minionSpeed:1.25,shotDelay:.65,tankShotDelay:.95,tankArcDelay:3.6,tankDamage:2,tankArcDamage:3,minionShotDelay:1.2,damage:1,acceleration:10,drag:2.6,recoil:.7,hitImpulse:2.5,gravity:9,highFlight:2.4,lowFlight:1.2,arcShotDelay:2.8,maxArcShots:1,directRange:3.2,rocketRange:6,splashRadius:1,inheritVelocity:.15});
+export const CONFIG=Object.freeze({width:20,height:12,seed:20261006,baseHP:30,tankHP:5,minionHP:2,minions:2,tankRespawn:4,minionRespawn:6.5,speed:3.2,minionSpeed:1.25,shotDelay:.65,tankShotDelay:.95,tankArcDelay:8,tankDamage:2,tankArcDamage:3,minionShotDelay:1.2,damage:1,acceleration:10,drag:2.6,recoil:.7,hitImpulse:2.5,gravity:9,highFlight:2.4,lowFlight:1.2,arcShotDelay:2.8,maxArcShots:1,directRange:3.2,rocketRange:6,splashRadius:1,inheritVelocity:.15});
 export const VERSIONS=['0.1','0.2','0.3'];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const angle=(x,z)=>Math.atan2(x,z);
@@ -10,22 +10,27 @@ const headingError=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
 const tankHandling={speed:2.56,tankAcceleration:8,turretRate:210*Math.PI/180,rangeRate:12};
 export const handlingLimits=Object.freeze({
  move:{min:50,max:175,step:5,initial:100},
- turn:{min:60,max:420,step:10,initial:210}
+ turn:{min:60,max:420,step:10,initial:210},
+ reload:{min:3,max:20,step:.5,initial:CONFIG.tankArcDelay}
 });
 export function applyHandling(m,values){
  const read=key=>{
   const {min,max,step,initial}=handlingLimits[key],v=values?.[key];
   return Number.isFinite(v)?clamp(Math.round(v/step)*step,min,max):initial;
  };
- const move=read('move'),turn=read('turn');
+ const move=read('move'),turn=read('turn'),reload=read('reload');
  if(m.version==='0.3'){
   // Scale thrust with the speed cap so every setting is reachable
   // against drag and partial stick deflection remains proportional.
   m.cfg.speed=tankHandling.speed*move/100;
   m.cfg.tankAcceleration=tankHandling.tankAcceleration*move/100;
   m.cfg.turretRate=turn*Math.PI/180;
+  // Editing during a pause preserves the seconds already spent reloading.
+  const change=reload-m.cfg.tankArcDelay;
+  for(const u of m.units)if(u.rocketCooldown>0)u.rocketCooldown=Math.max(0,u.rocketCooldown+change);
+  m.cfg.tankArcDelay=reload;
  }
- return {move,turn};
+ return {move,turn,reload};
 }
 function follow(error,rate,dt){
  const step=Math.abs(error)<.001?error:error*(1-Math.exp(-18*dt));
@@ -43,7 +48,7 @@ export function createMatch({version='0.1',bot=false,map='maze',experiment='lega
  for(let team=0;team<2;team++)for(let i=0;i<=cfg.minions;i++){
   const kind=i===0?'tank':'minion',dir=team===0?1:-1;
   const sx=dir*-7.3,sz=experiment!=='legacy'?0:i===0?0:(i%2===1?-1:1)*((i%2===1)===(team===0)?3.15:3.95);
-  units.push({id:`${team}-${i}`,team,kind,lane:sz,sx,sz,x:sx,z:sz,vx:0,vz:0,yaw:angle(dir,0),turret:angle(dir,0),r:kind==='tank'?.36:.24,h:kind==='tank'?.65:.43,maxHP:kind==='tank'?cfg.tankHP:cfg.minionHP,hp:kind==='tank'?cfg.tankHP:cfg.minionHP,cooldown:0,respawn:0,range:4.8,high:true,shell:'arc',ammo:{rocket:0,rapid:0},shield:1,rng:(cfg.seed+team*1009+i*137)>>>0,patrol:null,visits:{},turns:0,stuck:0});
+  units.push({id:`${team}-${i}`,team,kind,lane:sz,sx,sz,x:sx,z:sz,vx:0,vz:0,yaw:angle(dir,0),turret:angle(dir,0),r:kind==='tank'?.36:.24,h:kind==='tank'?.65:.43,maxHP:kind==='tank'?cfg.tankHP:cfg.minionHP,hp:kind==='tank'?cfg.tankHP:cfg.minionHP,cooldown:0,rocketCooldown:0,respawn:0,range:4.8,high:true,shell:'arc',ammo:{rocket:0,rapid:0},shield:1,rng:(cfg.seed+team*1009+i*137)>>>0,patrol:null,visits:{},turns:0,stuck:0});
  }
  const walls=experiment==='combined'?mapWalls(map):experiment!=='legacy'?studyWalls():version==='0.3'&&map==='grove'?createGrove():version==='0.3'&&map==='maze'?createMaze():[{id:'low-0',x:0,z:0,w:1.25,d:2.6,h:.65,hp:6,loot:'rocket'},{id:'low-1',x:-3,z:1.5,w:1.7,d:.65,h:.65,hp:4,loot:'rapid'},{id:'low-2',x:3,z:-1.5,w:1.7,d:.65,h:.65,hp:4,loot:'repair'},{id:'rock-0',x:-3,z:-1.3,w:1,d:.9,h:1.6,hp:Infinity},{id:'rock-1',x:3,z:1.3,w:1,d:.9,h:1.6,hp:Infinity}];
  if(experiment==='legacy'&&map!=='grove')walls.push({id:'shed-0',x:-5,z:4.8,w:1.2,d:.9,h:1.1,hp:version==='0.3'?3:0,loot:'rocket'},{id:'shed-1',x:5,z:-4.8,w:1.2,d:.9,h:1.1,hp:version==='0.3'?3:0,loot:'rapid'});
@@ -314,9 +319,9 @@ function groveAI(m,u){
   const d=dist(target,u),cover=groveObstacle(m,u,target);
   const obstacle=cover&&Number.isFinite(cover.hp)&&dist(cover,u)<3.25;
   const direct=obstacle||(!cover&&d<=m.cfg.directRange+u.r+target.r-.09);
-  const arc=chief&&!direct&&d>=2.65;
+  const arc=chief&&!direct&&d>=2.65&&u.rocketCooldown<=0;
   const focus=obstacle?cover:target;
-  if(chief&&u.ammo.rocket>0&&!cover&&d>2.6&&d<=m.cfg.rocketRange)u.shell='rocket';
+  if(chief&&u.rocketCooldown<=0&&u.ammo.rocket>0&&!cover&&d>2.6&&d<=m.cfg.rocketRange)u.shell='rocket';
   else u.shell=arc?'arc':chief&&u.ammo.rapid>0?'rapid':'direct';
   u.high=true;
   const lead=arc?.46:Math.max(0,d-u.r)/8*settings.lead;
@@ -326,13 +331,13 @@ function groveAI(m,u){
   // Losing the firing solution behind cover or a spawn shield interrupts
   // the lock even if the same opponent remains the preferred target.
   if(chief&&m.cfg.adaptiveGuard&&!hasShot)b.lockedAt=m.time;
-  fireNow=hasShot&&m.time-b.lockedAt>=(chief?settings.reaction:.29)&&u.cooldown<=0;
+  fireNow=hasShot&&m.time-b.lockedAt>=(chief?settings.reaction:.29)&&weaponCooldown(u)<=0;
   if(chief&&m.version==='0.3'&&Math.abs(headingError(u.turret,aim))>.12)fireNow=false;
   // Regrouping can outlast the reload. Telegraph the first volley back
   // without changing the firing or movement decisions below.
   if(chief&&hasShot&&(!fireNow||b.withdrawUntil>m.time)){
    // Cue the next decision, including reaction time. Do not reveal a position.
-   const ready=Math.max(b.lockedAt+settings.reaction,m.time+u.cooldown,b.withdrawUntil||0);
+   const ready=Math.max(b.lockedAt+settings.reaction,m.time+weaponCooldown(u),b.withdrawUntil||0);
    b.windingUp=true;b.readyAt=b.until+Math.max(0,Math.ceil((ready-b.until)/settings.think))*settings.think;
   }
   if(fireNow)b.miss=(random(u)*2-1)*(chief?settings.error:.105);
@@ -382,7 +387,7 @@ function mazeAI(m,u){
   const own=m.bases[u.team],incoming=m.units.filter(o=>o.team!==u.team&&o.kind==='minion'&&o.hp>0);
   incoming.sort((a,b)=>Math.hypot(a.x-own.x,a.z-own.z)-Math.hypot(b.x-own.x,b.z-own.z));
   if(incoming.length){target=incoming[0];u.intent='defend';goal={x:dir*clamp(target.x*dir,-6,-2),z:target.z};u.shell='direct';}
-  else{u.intent='attack';u.shell='arc';}
+  else{u.intent='attack';u.shell=u.rocketCooldown>0?'direct':'arc';}
  }else{
   u.intent='patrol';u.shell='direct';
   const close=m.units.filter(o=>o.team!==u.team&&o.hp>0).sort((a,b)=>Math.hypot(a.x-u.x,a.z-u.z)-Math.hypot(b.x-u.x,b.z-u.z))[0];
@@ -445,7 +450,7 @@ function damage(m,target,amount,s){
  if(!target.kind&&target.team===1&&m.bot&&m.cfg.adaptiveGuard&&m.experiment==='legacy'&&m.version==='0.3'&&
     applied>0&&target.hp>0&&target.hp<=m.cfg.baseHP*.4&&s.ballistic&&attacker.kind==='tank'&&
     Number.isFinite(s.ox)&&Number.isFinite(s.oz)){
-  target.raid={x:s.ox,z:s.oz,until:m.time+m.cfg.tankArcDelay+.65};
+  target.raid={x:s.ox,z:s.oz,until:m.time+4.25};
  }
  if(!target.kind)m.events.push({type:'baseDamage',attacker:{id:s.owner,team:s.team,kind:attacker.kind},target:`base-${target.team}`,weapon:s.weapon,rawDamage,appliedDamage:applied});
  if(!target.kind&&target.hp===0)m.events.push({type:'baseDestroyed',team:target.team,x:target.x,z:target.z});
@@ -478,10 +483,18 @@ function collect(m,u,manualPads){
   m.events.push({type:'collect',id:u.id,x:u.x,z:u.z,loot:p.type});return false;
  });
 }
+// Standard and supply rockets use one launcher. The cannon reloads independently.
+export function usesLauncher(u,weapon=u.shell){
+ return u.kind==='tank'&&(weapon==='arc'||weapon==='rocket');
+}
+export function weaponCooldown(u,weapon=u.shell){
+ return usesLauncher(u,weapon)?u.rocketCooldown:u.cooldown;
+}
 export function fire(m,u){
- if(m.status!=='playing'||u.hp<=0||u.cooldown>0)return null;
+ if(m.status!=='playing'||u.hp<=0)return null;
  if(!availableWeapons(u).includes(u.shell))u.shell='direct';
  const weapon=m.version==='0.3'?u.shell:'direct';
+ if(weaponCooldown(u,weapon)>0)return null;
  if(weapon==='arc'&&m.shots.filter(s=>s.owner===u.id&&s.ballistic).length>=m.cfg.maxArcShots)return null;
  const speed=weapon==='rocket'?10.5:weapon==='rapid'?14:8;
  const dx=Math.sin(u.turret),dz=Math.cos(u.turret);
@@ -489,7 +502,10 @@ export function fire(m,u){
  if(weapon==='arc'){
   const t=trajectory(m,u);Object.assign(shot,{x:t.ox,z:t.oz,y:t.launchY,launchY:t.launchY,gravity:t.gravity,ox:t.ox,oz:t.oz,vx:t.vx,vz:t.vz,vy:t.vy,age:0,flight:t.time,tx:t.x,tz:t.z,life:t.time+.1,ballistic:true});
  }
- m.shots.push(shot);u.cooldown=weapon==='arc'?(u.kind==='tank'?m.cfg.tankArcDelay:m.cfg.arcShotDelay):u.kind==='tank'?(weapon==='rapid'?.22:m.version==='0.3'?m.cfg.tankShotDelay:m.cfg.shotDelay):m.cfg.minionShotDelay;
+ m.shots.push(shot);
+ if(usesLauncher(u,weapon))u.rocketCooldown=m.cfg.tankArcDelay;
+ else if(u.kind==='tank')u.cooldown=weapon==='rapid'?.22:m.version==='0.3'?m.cfg.tankShotDelay:m.cfg.shotDelay;
+ else u.cooldown=weapon==='arc'?m.cfg.arcShotDelay:m.cfg.minionShotDelay;
  if(weapon==='rocket'||weapon==='rapid'){u.ammo[weapon]--;if(u.ammo[weapon]===0)u.shell='direct';}
  if(m.version!=='0.1'){u.vx-=dx*m.cfg.recoil;u.vz-=dz*m.cfg.recoil;}
  m.events.push({type:'fire',id:u.id,x:shot.x,z:shot.z,weapon,...({team:u.team,kind:u.kind,shotId:shot.id,aim:u.turret,target:{x:shot.tx??shot.x+dx*shot.remainingRange,z:shot.tz??shot.z+dz*shot.remainingRange},rawDamage:shot.damage})});return shot;
@@ -499,7 +515,7 @@ export function fire(m,u){
 // spend this approach time aiming, but must recheck its line of fire.
 function shotWindow(m,u,target,d,limit,clear){
  const fire=clear&&d<limit;
- if(fire||!m.cfg.adaptiveGuard||m.version!=='0.3'||u.kind!=='tank'||u.cooldown>.42)return {fire};
+ if(fire||!m.cfg.adaptiveGuard||m.version!=='0.3'||u.kind!=='tank'||weaponCooldown(u)>.42)return {fire};
  if(!clear){
   // Only fixed objectives are known around corners. Never track a hidden unit.
   if(target.protected||(target.kind&&target.kind!=='tower')||d>limit+1.25)return {fire};
@@ -549,7 +565,7 @@ function ai(m,u){
    const forward=clamp(threat.x*dir,-6.1,-2);
    gx=dir*forward-u.x;gz=threat.z-u.z;
   }else{
-   u.intent='attack';u.shell=m.version==='0.3'?'arc':'direct';shootTarget=base;
+   u.intent='attack';u.shell=m.version==='0.3'&&u.rocketCooldown<=0?'arc':'direct';shootTarget=base;
    gx=dir*6.4-u.x;gz=3.15-u.z;
   }
   // Join the clear lane before moving across cover; settle at firing distance.
@@ -614,11 +630,12 @@ export function step(m,dt,inputs={}){
  const armorPositions=['armor','combined'].includes(m.experiment)?new Map(m.units.filter(u=>u.armor&&u.hp>0).map(u=>[u.id,{x:u.x,z:u.z}])):null;
  if(['orders','combined'].includes(m.experiment))for(const team of [0,1]){const order=inputs[team]?.order;if((!m.bot||team===0)&&['split','up','down'].includes(order)&&order!==m.teamOrders[team]){m.teamOrders[team]=order;m.events.push({type:'order',team,order});}}
  for(const u of m.units){
+  if(u.rocketCooldown>0)u.rocketCooldown=u.rocketCooldown<=dt+1e-9?0:u.rocketCooldown-dt;
   if(u.hp<=0){
    u.respawn-=dt;
    const spawn=u.respawn<=0&&chooseSpawn(m,u);
    if(spawn){
-    u.x=spawn.x;u.z=spawn.z;u.hp=u.maxHP;u.ammo={rocket:0,rapid:0};u.shell='arc';u.cooldown=.3;u.shield=.8;u.vx=u.vz=0;u.patrol=null;u.route=null;if(m.map==='grove'||u.brain)u.brain=null;u.stuck=0;u.bestDistance=undefined;u.detours=0;if(m.experiment!=='legacy'){u.stage=0;u.assignedLane=null;}if(u.armor)u.armor={charges:ARMOR.maxCharges,lastHit:m.time,moved:0};if(m.outposts){u.siegeId=null;u.siegeGun=false;u.contact=null;u.primedUntil=0;}if(u.aimLock)u.aimLock=null;m.events.push({type:'respawn',id:u.id,x:u.x,z:u.z,...(m.experiment!=='legacy'?{team:u.team,kind:u.kind}: {})});
+    u.x=spawn.x;u.z=spawn.z;u.hp=u.maxHP;u.ammo={rocket:0,rapid:0};u.shell='arc';u.cooldown=.3;u.rocketCooldown=Math.max(.3,u.rocketCooldown);u.shield=.8;u.vx=u.vz=0;u.patrol=null;u.route=null;if(m.map==='grove'||u.brain)u.brain=null;u.stuck=0;u.bestDistance=undefined;u.detours=0;if(m.experiment!=='legacy'){u.stage=0;u.assignedLane=null;}if(u.armor)u.armor={charges:ARMOR.maxCharges,lastHit:m.time,moved:0};if(m.outposts){u.siegeId=null;u.siegeGun=false;u.contact=null;u.primedUntil=0;}if(u.aimLock)u.aimLock=null;m.events.push({type:'respawn',id:u.id,x:u.x,z:u.z,...(m.experiment!=='legacy'?{team:u.team,kind:u.kind}: {})});
    }
    continue;
   }
@@ -657,7 +674,7 @@ export function step(m,dt,inputs={}){
    if(m.version==='0.3'&&aimId){
     // A newly exposed target gets a reaction window. Count time already
     // spent tracking it on approach and near the end of a reload.
-    if(!c.windup&&(!c.fire||u.cooldown>.42))u.aimLock=null;
+    if(!c.windup&&(!c.fire||weaponCooldown(u)>.42))u.aimLock=null;
     else{
      if(u.aimLock?.id!==aimId){
       const delay=m.cfg.difficulty==='relaxed'?.31:m.cfg.difficulty==='veteran'?.17:.24;
@@ -670,9 +687,9 @@ export function step(m,dt,inputs={}){
     }
    }else if(u.aimLock)u.aimLock=null;
    // A sub-tick reload may round to "now" when added to a long match clock.
-   const reload=m.time+Math.max(dt,u.cooldown);
-   u.primedUntil=c.fire&&u.cooldown===0?0:c.windup?Math.max(c.windup,reload)
-    :!u.brain&&c.fire&&u.cooldown>0?reload:0;
+   const reload=m.time+Math.max(dt,weaponCooldown(u));
+   u.primedUntil=c.fire&&weaponCooldown(u)===0?0:c.windup?Math.max(c.windup,reload)
+    :!u.brain&&c.fire&&weaponCooldown(u)>0?reload:0;
   }
   collect(m,u,c.manualPads);
   const botTurning=heavy&&m.bot&&u.team===1&&Number.isFinite(c.aim)&&Math.abs(headingError(u.turret,c.aim))>.12;
@@ -784,7 +801,7 @@ function defenseAI(m,u){
   if(threat){target=threat;u.intent='defend';u.shell='direct';}
   else{
    const wave=m.units.filter(o=>o.team===u.team&&o.kind==='minion'&&o.hp>0).sort((a,b)=>b.x*dir-a.x*dir)[0];
-   target=(base.protected?enemy.find(t=>t.lane===wave?.assignedLane)||enemy[0]:null)||base;u.intent='attack';if(u.siegeId!==target.id){u.siegeId=target.id;u.siegeGun=false;}if(target.kind==='tower'&&wave&&Math.hypot(wave.x-target.x,wave.z-target.z)<DEFENSE.range&&Math.hypot(u.x-target.x,u.z-target.z)<3.9)u.siegeGun=true;u.shell=u.siegeGun?'direct':'arc';
+   target=(base.protected?enemy.find(t=>t.lane===wave?.assignedLane)||enemy[0]:null)||base;u.intent='attack';if(u.siegeId!==target.id){u.siegeId=target.id;u.siegeGun=false;}if(target.kind==='tower'&&wave&&Math.hypot(wave.x-target.x,wave.z-target.z)<DEFENSE.range&&Math.hypot(u.x-target.x,u.z-target.z)<3.9)u.siegeGun=true;u.shell=u.siegeGun||u.rocketCooldown>0?'direct':'arc';
   }
   // Enter through the breach instead of repeatedly crossing the live fort's field of fire.
   const goal={x:target.x-dir*(target.kind==='tower'?2.8:target===base?3.2:1.8),z:target.z};
@@ -798,7 +815,7 @@ function defenseAI(m,u){
   const previousContact=u.contact;u.contact=null;
   // Keep moving towards the objective. Return fire on visible pursuers
   // when the objective itself is out of range. Never chase a decoy.
-  if(m.cfg.adaptiveGuard&&u.intent==='attack'&&u.cooldown<=.42){
+  if(m.cfg.adaptiveGuard&&u.intent==='attack'&&weaponCooldown(u)<=.42){
    const canSiege=dist(u,target)<(u.shell==='arc'?6.5:m.cfg.directRange+u.r+target.r)&&lineOfFire(m,u,target);
    if(!canSiege){
     let closest=null,range=2.8;

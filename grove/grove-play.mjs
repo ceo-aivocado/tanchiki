@@ -1,4 +1,4 @@
-import {projectilePose} from '../hybrid-state.mjs?v=grove-13'
+import {projectilePose,usesLauncher,weaponCooldown} from '../hybrid-state.mjs?v=grove-14'
 import * as T from '../vendor/three.module.js'
 import {landscape,loadArt,enamel,projectileModel,surfaceFinish} from './grove-land.mjs?v=10'
 
@@ -70,7 +70,7 @@ function thumbControls(){
 function interfaceSetup(controls){
  document.title='Танчики · Солнечная роща'
  const css=document.createElement('link')
- css.rel='stylesheet';css.href=new URL('grove-play.css?v=8',import.meta.url).href
+ css.rel='stylesheet';css.href=new URL('grove-play.css?v=9',import.meta.url).href
  document.head.append(css)
  document.querySelector('header strong').textContent='ТАНЧИКИ'
  $('map').prepend(new Option('Солнечная роща','grove'))
@@ -1079,9 +1079,9 @@ function battleFeedback(scene,camera,views,controls){
   const p=tanks[m.localTeam??0],t=m.time
   const mobile=compact(m,tanks,attacked)
   for(const u of tanks){
-   const btn=$('ammo'+u.team)
-   const delay=u.shell==='arc'?m.cfg.tankArcDelay:u.shell==='rapid'?.22:m.cfg.tankShotDelay
-   btn.style.setProperty('--progress',Math.max(0,100-100*u.cooldown/delay)+'%')
+   const shown=u.team===0&&m.localTeam===1?p:u
+   const delay=usesLauncher(shown)?m.cfg.tankArcDelay:shown.shell==='rapid'?.22:m.cfg.tankShotDelay
+   $('ammo'+u.team).style.setProperty('--progress',Math.max(0,100-100*weaponCooldown(shown)/delay)+'%')
    $('baseHealth'+u.team).classList.toggle('underFire',t<attacked[u.team])
   }
   const message=p.hp<=0?'Возвращение через '+Math.max(1,Math.ceil(p.respawn))+' с':t<attacked[p.team]?'База под ударом':t<attacked[1-p.team]?'Атакуем базу соперника':mobile?notice:''
