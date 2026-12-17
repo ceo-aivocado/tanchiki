@@ -145,6 +145,28 @@ function driverSight(){
  return sight;
 }
 const sight=driverSight();
+// Project only the driver's shot. Use the same substeps as the simulation
+// and a broad phase so high arcs skip the bulk of the terrain checks.
+const sightWalls=[];
+function arcStop(t){
+ const n=Math.max(2,Math.ceil(Math.hypot(t.vx,t.vz)*1.4/(60*.08)));
+ const steps=Math.round(60*t.time)*n;
+ const minX=Math.min(t.ox,t.x),maxX=Math.max(t.ox,t.x),minZ=Math.min(t.oz,t.z),maxZ=Math.max(t.oz,t.z);
+ sightWalls.length=0;
+ let ceiling=0;
+ for(const w of match.walls){
+  if(w.hp<=0||w.x+w.w/2+.07<minX||w.x-w.w/2-.07>maxX||w.z+w.d/2+.07<minZ||w.z-w.d/2-.07>maxZ)continue;
+  sightWalls.push(w);ceiling=Math.max(ceiling,w.h+.07);
+ }
+ if(!sightWalls.length)return null;
+ for(let i=1;i<=steps;i++){
+  const f=i/steps,y=t.heightAt(f*t.time);
+  if(y>ceiling)continue;
+  const travel=f*(.6+.4*f),x=t.ox+(t.x-t.ox)*travel,z=t.oz+(t.z-t.oz)*travel;
+  for(const w of sightWalls)if(y<=w.h+.07&&Math.abs(x-w.x)<=w.w/2+.07&&Math.abs(z-w.z)<=w.d/2+.07)return {x,y,z,f};
+ }
+ return null;
+}
 function updateSight(u){
  sight.visible=match.version==='0.3'&&u.hp>0&&match.status==='playing';
  dots.visible=false;
@@ -154,10 +176,14 @@ function updateSight(u){
  sight.scale.setScalar(size);
  sight.material.opacity=u.cooldown>0?.72:1;
  if(arc){
-  const t=trajectory(match,u);
-  sight.position.set(t.x,.04,t.z);
-  dots.visible=true;
-  for(let i=0;i<18;i++){
+  const t=trajectory(match,u),stop=arcStop(t);
+  if(stop){
+   sight.position.set(stop.x,Math.max(.04,stop.y),stop.z);
+   if(stop.f<.12)sight.scale.setScalar(size*.69);
+  }else sight.position.set(t.x,.04,t.z);
+  dots.count=stop?Math.min(18,Math.floor(20*stop.f)):18;
+  dots.visible=dots.count>0;
+  for(let i=0;i<dots.count;i++){
    const f=(i+1)/20,travel=.6*f+.4*f*f;
    dummy.position.set(t.ox+(t.x-t.ox)*travel,t.heightAt(f*t.time),t.oz+(t.z-t.oz)*travel);
    dummy.scale.setScalar(.38);dummy.updateMatrix();dots.setMatrixAt(i,dummy.matrix);
