@@ -1,4 +1,4 @@
-import {tankLevel,RANKS,projectilePose,usesLauncher,weaponCooldown} from '../hybrid-state.mjs?v=grove-16'
+import {tankLevel,RANKS,TWIN_GUN,projectilePose,usesLauncher,weaponCooldown} from '../hybrid-state.mjs?v=grove-17'
 import * as T from '../vendor/three.module.js'
 import {landscape,loadArt,enamel,projectileModel,surfaceFinish} from './grove-land.mjs?v=11'
 
@@ -36,7 +36,7 @@ function compactScore(){
    const life=tank.hp>0?tank.hp+' ♥':Math.max(1,Math.ceil(tank.respawn))+' с'
    const armor=tank.armor?' · ◈ '+tank.armor.charges:''
    const level=tankLevel(tank)
-   const xp=m.cfg.progression?'★'+level+(tank===p&&level<3?' '+tank.xp+'/'+RANKS[level].xp:'')+' · ':''
+   const xp=m.cfg.progression?'★'+level+(tank===p&&level<3?' '+tank.xp+'/'+RANKS[level].xp:'')+' · ':level>1?'★'+level+' · ':''
    set(top,xp+life+'  ·  База '+base.hp+armor)
    set(bottom,'Отряд '+alive+'/'+m.cfg.minions+(base.protected?'  ·  Щит':''))
    side.style.setProperty('--base',100*base.hp/m.cfg.baseHP+'%')
@@ -72,7 +72,7 @@ function thumbControls(){
 function interfaceSetup(controls){
  document.title='Танчики · Солнечная роща'
  const css=document.createElement('link')
- css.rel='stylesheet';css.href=new URL('grove-play.css?v=11',import.meta.url).href
+ css.rel='stylesheet';css.href=new URL('grove-play.css?v=12',import.meta.url).href
  document.head.append(css)
  document.querySelector('header strong').textContent='ТАНЧИКИ'
  $('map').prepend(new Option('Солнечная роща','grove'))
@@ -320,23 +320,22 @@ function rankGear(team,level,terrain){
     D(rivet,side*.107,.573,.196,.022,.012,.022,0,0,8)
    }
   }
-  // A single stepped cannon, with a recessed dark opening in the muzzle brake.
-  const band=(c,z,r,l)=>D(c,0,.46,z,r,l,r,Math.PI/2,0,16)
-  band(gunmetal,.274,heavy?.109:.087,.111)
-  band(hue,.361,heavy?.091:.069,.126)
-  band(heavy?brass:ivory,.409,heavy?.093:.072,.028)
-  band(gunmetal,.476,heavy?.078:.059,.103)
-  band(deep,.543,heavy?.098:.077,.061)
-  band(light,.568,heavy?.099:.079,.016)
-  const radius=heavy?.102:.082,lip=heavy?.018:.015,depth=heavy?.078:.055
-  band(gunmetal,.593,radius-.008,.044)
-  band(black,.616,radius-.033,.002)
-  // Face the inner wall inward so the bore stays open at oblique angles.
-  const bore=radius-2*lip-(heavy?.008:.004)
-  add(new T.CylinderGeometry(bore,bore,depth,20,1,true,0,-2*Math.PI),black,0,.46,.617+depth/2,Math.PI/2)
-  for(let i=0;i<(heavy?3:2);i++){
-   const ring=new T.TorusGeometry(radius-i*.004-lip,lip,6,20)
-   add(ring,i===1?deep:gunmetal,0,.46,.626+lip*1.83*i)
+  if(heavy){
+   // A wide cast turret replaces the GLB upper section, including its original gun.
+   D(boot,0,.37,0,.229,.077,.216,0,0,16)
+   B(deep,0,.456,-.006,.483,.184,.452,.26,0,.023)
+   B(hue,0,.537,-.015,.443,.139,.409,.24,0,.032)
+   B(light,0,.598,-.009,.371,.024,.34,.31)
+   B(gunmetal,0,.46,.215,.459,.192,.12,.19,0,.012)
+   B(hue,0,.56,.19,.402,.045,.16,.17)
+   B(deep,0,.49,-.242,.23,.131,.081,.2)
+   for(let i=-2;i<=2;i++)B(boot,i*.037,.498,-.284,.017,.067,.013)
+   for(const side of [-1,1]){
+    D(boot,side*TWIN_GUN.offset,TWIN_GUN.height,.266,.116,.088,.11,Math.PI/2,0,12)
+    D(brass,side*TWIN_GUN.offset,.582,.224,.019,.01,.019,0,0,6)
+   }
+   B(gunmetal,0,.509,.284,.039,.122,.045)
+   B(amber,0,.527,.31,.02,.035,.01)
   }
   D(deep,0,.605,-.01,heavy?.159:.132,.043,heavy?.15:.126)
   D(heavy?brass:light,0,.632,-.01,heavy?.143:.12,.018)
@@ -346,16 +345,47 @@ function rankGear(team,level,terrain){
    plate(ivory,[[-.075,-.03],[0,.01],[.075,-.03],[.075,.007],[0,.047],[-.075,.007]],0,.653,z,.009,-Math.PI/2)
   }
  })
- for(const mesh of [chassis,turret])underCanopy(mesh.material,terrain)
- return {chassis,turret}
+ const gun=foundry('rank-gun-'+team+'-'+level,({add,drum:D})=>{
+  const band=(c,z,r,l)=>D(c,0,TWIN_GUN.height,z,r,l,r,Math.PI/2,0,16)
+  band(gunmetal,.274,heavy?.101:.087,.111)
+  band(hue,.361,heavy?.084:.069,.126)
+  band(heavy?brass:ivory,.409,heavy?.086:.072,.028)
+  band(gunmetal,.476,heavy?.068:.059,.103)
+  band(deep,.543,heavy?.09:.077,.061)
+  band(light,.568,heavy?.091:.079,.016)
+  const radius=heavy?.096:.082,lip=heavy?.018:.015,depth=heavy?.083:.055
+  band(gunmetal,.593,radius-.008,.044)
+  band(black,.616,radius-.033,.002)
+  // Face the inner wall inward so the bore stays open at oblique angles.
+  const bore=radius-2*lip-(heavy?.008:.004)
+  add(new T.CylinderGeometry(bore,bore,depth,20,1,true,0,-2*Math.PI),black,0,TWIN_GUN.height,.617+depth/2,Math.PI/2)
+  for(let i=0;i<(heavy?3:2);i++){
+   const ring=new T.TorusGeometry(radius-i*.004-lip,lip,6,20)
+   add(ring,i===1?deep:gunmetal,0,TWIN_GUN.height,.626+lip*1.83*i)
+  }
+ })
+ for(const mesh of [chassis,turret,gun])underCanopy(mesh.material,terrain)
+ const barrels=heavy?[gun,gun.clone()]:[gun]
+ for(const [i,mesh] of barrels.entries()){
+  mesh.position.x=heavy?(i?1:-1)*TWIN_GUN.offset:0
+  turret.add(mesh)
+  if(heavy){
+   const spark=glow(0xffcc51,.52)
+   spark.position.set(0,TWIN_GUN.height,TWIN_GUN.tip+.02)
+   spark.visible=false;mesh.add(spark)
+  }
+ }
+ return {chassis,turret,barrels}
 }
 function installRanks(v,team,terrain){
+ const original=v.turret.children[0]
  const gear=[null,null,rankGear(team,2,terrain),rankGear(team,3,terrain)]
  for(const part of gear.slice(2)){v.body.add(part.chassis);v.turret.add(part.turret)}
  let current=0
  v.setRank=level=>{
   if(level===current)return
   current=level
+  original.visible=level!==3
   const size=RANKS[level-1].scale
   v.body.scale.setScalar(size);v.turret.scale.setScalar(size)
   for(let i=2;i<=3;i++)gear[i].chassis.visible=gear[i].turret.visible=i===level
@@ -363,6 +393,7 @@ function installRanks(v,team,terrain){
   for(const pip of v.charges)pip.position.y=.95*size
   v.front.scale.setScalar(size);v.halo.scale.setScalar(.48*size)
  }
+ v.twinBarrels=gear[3].barrels
  v.setRank(1)
 }
 function dressBases(views){
@@ -1101,7 +1132,7 @@ function battleFeedback(scene,camera,views,controls){
     item.node.textContent=e.promoted?'★ '+RANKS[e.level-1].name:'+'+e.points+' ★'
     item.node.style.color='#ffdf62'
    }
-   if(e.type==='fire')kick.set(e.id,now)
+   if(e.type==='fire')kick.set(e.barrel?e.id+'/'+e.barrel:e.id,now)
    if(e.type==='baseDamage')attacked[1-e.attacker.team]=now+2
    if(e.type==='shield_absorb'&&!e.appliedDamage){
     const shield=labels[cursor++%labels.length]
@@ -1141,6 +1172,13 @@ function battleFeedback(scene,camera,views,controls){
   for(const u of m.units){
    const view=views.get(u.id)
    if(view.setRank)view.setRank(tankLevel(u))
+   if(view.twinBarrels&&tankLevel(u)===3){
+    for(const [i,gun] of view.twinBarrels.entries()){
+     const elapsed=now-(kick.get(u.id+'/'+(i?1:-1))??-1)
+     gun.position.z=reduced?0:-.066*Math.max(0,1-elapsed/.15)
+     gun.children[0].visible=live&&elapsed<.105
+    }
+   }
    const recoil=Math.max(0,1-(now-(kick.get(u.id)??-1))/.17)
    const hit=Math.max(0,1-(now-(hurt.get(u.id)??-1))/.18)
    view.turret.position.set(-Math.sin(u.turret)*.071*recoil,hit*.05,-Math.cos(u.turret)*.071*recoil)
@@ -1177,7 +1215,8 @@ function battleFeedback(scene,camera,views,controls){
   const until=enemy.brain?.windingUp?enemy.brain.readyAt-now:enemy.primedUntil>now?enemy.primedUntil-now:Infinity
   const flash=1-(now-(kick.get(enemy.id)??-1))/.135
   const charging=m.bot&&until<=.42&&until>=-.04
-  barrel.position.z=tankLevel(enemy)===3?.72:.625
+  barrel.position.x=tankLevel(enemy)===3?-TWIN_GUN.offset:0
+  barrel.position.z=tankLevel(enemy)===3?TWIN_GUN.tip:.625
   barrel.visible=m.status==='playing'&&enemy.hp>0&&(charging||flash>0)
   if(barrel.visible){
    const heat=Math.max(0,1-Math.max(0,until)/.42)

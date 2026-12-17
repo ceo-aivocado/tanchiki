@@ -12,8 +12,10 @@ export const RANKS=[
  {name:'Ветеран',xp:3,scale:1.15},
  {name:'Гвардеец',xp:7,scale:1.32}
 ];
+// Turret-local metres, shared with the rendered muzzles.
+export const TWIN_GUN={offset:.125,tip:.718,height:.46};
 export function tankLevel(u){return u.xp>=RANKS[2].xp?3:u.xp>=RANKS[1].xp?2:1;}
-const tankHandling={progression:1,speed:2.56,tankAcceleration:8,turretRate:210*Math.PI/180,rangeRate:12};
+const tankHandling={startLevel:1,progression:1,speed:2.56,tankAcceleration:8,turretRate:210*Math.PI/180,rangeRate:12};
 export const handlingLimits=Object.freeze({
  move:{min:50,max:175,step:5,initial:100},
  turn:{min:60,max:420,step:10,initial:210},
@@ -28,6 +30,7 @@ export function applyHandling(m,values){
  };
  const settings=Object.fromEntries(Object.keys(handlingLimits).map(key=>[key,read(key)]));
  settings.progression=values?.progression===0?0:1;
+ settings.startLevel=[2,3].includes(values?.startLevel)?values.startLevel:1;
  const {move,turn,reload,rocketDamage,shellDamage}=settings;
  if(m.version==='0.3'){
   // Scale thrust with the speed cap so every setting is reachable
@@ -41,10 +44,14 @@ export function applyHandling(m,values){
   m.cfg.tankArcDelay=reload;
   m.cfg.tankArcDamage=rocketDamage;
   m.cfg.tankDamage=shellDamage;
-  if(m.cfg.progression!==settings.progression){
+  const toggle=m.cfg.progression!==settings.progression;
+  if(toggle||m.cfg.startLevel!==settings.startLevel){
    m.cfg.progression=settings.progression;
+   m.cfg.startLevel=settings.startLevel;
+   for(const u of m.units)if(u.kind==='tank'){
+    u.xp=RANKS[settings.startLevel-1].xp;u.burstAt=0;
+   }
    m.pickups=m.pickups.filter(p=>p.type!=='star');
-   for(const u of m.units){u.xp=0;u.burstAt=0;}
    m.nextStar=m.time+4;
   }
  }
@@ -66,7 +73,7 @@ export function createMatch({version='0.1',bot=false,map='maze',experiment='lega
  for(let team=0;team<2;team++)for(let i=0;i<=cfg.minions;i++){
   const kind=i===0?'tank':'minion',dir=team===0?1:-1;
   const sx=dir*-7.3,sz=experiment!=='legacy'?0:i===0?0:(i%2===1?-1:1)*((i%2===1)===(team===0)?3.15:3.95);
-  units.push({id:`${team}-${i}`,team,kind,lane:sz,sx,sz,x:sx,z:sz,vx:0,vz:0,yaw:angle(dir,0),turret:angle(dir,0),r:kind==='tank'?.36:.24,h:kind==='tank'?.65:.43,maxHP:kind==='tank'?cfg.tankHP:cfg.minionHP,hp:kind==='tank'?cfg.tankHP:cfg.minionHP,xp:0,burstAt:0,cooldown:0,rocketCooldown:0,respawn:0,range:4.8,high:true,shell:'arc',ammo:{rocket:0,rapid:0},shield:1,rng:(cfg.seed+team*1009+i*137)>>>0,patrol:null,visits:{},turns:0,stuck:0});
+  units.push({id:`${team}-${i}`,team,kind,lane:sz,sx,sz,x:sx,z:sz,vx:0,vz:0,yaw:angle(dir,0),turret:angle(dir,0),r:kind==='tank'?.36:.24,h:kind==='tank'?.65:.43,maxHP:kind==='tank'?cfg.tankHP:cfg.minionHP,hp:kind==='tank'?cfg.tankHP:cfg.minionHP,xp:kind==='tank'?(RANKS[cfg.startLevel-1]?.xp??0):0,burstAt:0,cooldown:0,rocketCooldown:0,respawn:0,range:4.8,high:true,shell:'arc',ammo:{rocket:0,rapid:0},shield:1,rng:(cfg.seed+team*1009+i*137)>>>0,patrol:null,visits:{},turns:0,stuck:0});
  }
  const walls=experiment==='combined'?mapWalls(map):experiment!=='legacy'?studyWalls():version==='0.3'&&map==='grove'?createGrove():version==='0.3'&&map==='maze'?createMaze():[{id:'low-0',x:0,z:0,w:1.25,d:2.6,h:.65,hp:6,loot:'rocket'},{id:'low-1',x:-3,z:1.5,w:1.7,d:.65,h:.65,hp:4,loot:'rapid'},{id:'low-2',x:3,z:-1.5,w:1.7,d:.65,h:.65,hp:4,loot:'repair'},{id:'rock-0',x:-3,z:-1.3,w:1,d:.9,h:1.6,hp:Infinity},{id:'rock-1',x:3,z:1.3,w:1,d:.9,h:1.6,hp:Infinity}];
  if(experiment==='legacy'&&map!=='grove')walls.push({id:'shed-0',x:-5,z:4.8,w:1.2,d:.9,h:1.1,hp:version==='0.3'?3:0,loot:'rocket'},{id:'shed-1',x:5,z:-4.8,w:1.2,d:.9,h:1.1,hp:version==='0.3'?3:0,loot:'rapid'});
@@ -497,7 +504,7 @@ function damage(m,target,amount,s){
  if(target.kind&&target.hp===0){
   rewardKill(m,s,target);
   target.burstAt=0;
-  if(tankLevel(target)>1)target.xp=RANKS[tankLevel(target)-2].xp;
+  if(m.cfg.progression&&tankLevel(target)>m.cfg.startLevel)target.xp=RANKS[tankLevel(target)-2].xp;
   if(['supply','combined'].includes(m.experiment)){target.ammo={rocket:0,rapid:0};target.shell='arc';}target.respawn=target.kind==='tank'?m.cfg.tankRespawn:m.cfg.minionRespawn;target.vx=target.vz=0;m.events.push({type:'death',id:target.id,x:target.x,z:target.z,...(m.experiment!=='legacy'?{team:target.team,kind:target.kind,lane:target.assignedLane}: {})});}
 }
 function damageWall(m,w,amount){
@@ -556,6 +563,17 @@ function launch(m,u,weapon,followUp){
   :custom&&weapon==='direct'?m.cfg.tankDamage:m.cfg.damage;
  const shot={id:m.nextShot++,team:u.team,owner:u.id,x:u.x+dx*(u.r+.08),z:u.z+dz*(u.r+.08),y:.35,vx:dx*speed,vz:dz*speed,life:2.5,ballistic:false,weapon,damage,splash:weapon==='rocket'?1.4:m.cfg.splashRadius,remainingRange:m.version==='0.3'&&weapon!=='arc'?(weapon==='rocket'?m.cfg.rocketRange:m.cfg.directRange):Infinity};
  if(level===3&&weapon==='direct')shot.breach=true;
+ const twin=level===3&&(weapon==='direct'||weapon==='rapid');
+ const rightBarrel=followUp||(weapon==='rapid'&&u.ammo.rapid%2===1);
+ const barrel=twin?(rightBarrel?1:-1):0;
+ if(barrel){
+  const scale=RANKS[2].scale,side=barrel*TWIN_GUN.offset*scale;
+  const forward=TWIN_GUN.tip*scale;
+  shot.x=u.x+dx*forward+dz*side;shot.z=u.z+dz*forward-dx*side;
+  // An extended gun may overhang cover. Sweep to the muzzle on the first tick.
+  shot.leadIn=forward-(u.r+.08);
+  shot.remainingRange-=shot.leadIn;
+ }
  if(weapon==='arc'){
   const t=trajectory(m,u);Object.assign(shot,{x:t.ox,z:t.oz,y:t.launchY,launchY:t.launchY,gravity:t.gravity,ox:t.ox,oz:t.oz,vx:t.vx,vz:t.vz,vy:t.vy,age:0,flight:t.time,tx:t.x,tz:t.z,life:t.time+.1,ballistic:true});
  }
@@ -568,7 +586,7 @@ function launch(m,u,weapon,followUp){
  else u.cooldown=weapon==='arc'?m.cfg.arcShotDelay:m.cfg.minionShotDelay;
  if(weapon==='rocket'||weapon==='rapid'){u.ammo[weapon]--;if(u.ammo[weapon]===0)u.shell='direct';}
  if(m.version!=='0.1'){u.vx-=dx*m.cfg.recoil;u.vz-=dz*m.cfg.recoil;}
- m.events.push({type:'fire',id:u.id,x:shot.x,z:shot.z,weapon,...({team:u.team,kind:u.kind,shotId:shot.id,aim:u.turret,target:{x:shot.tx??shot.x+dx*shot.remainingRange,z:shot.tz??shot.z+dz*shot.remainingRange},rawDamage:shot.damage})});return shot;
+ m.events.push({type:'fire',id:u.id,x:shot.x,z:shot.z,weapon,...(barrel?{barrel,muzzleY:TWIN_GUN.height*RANKS[2].scale}:{}),...({team:u.team,kind:u.kind,shotId:shot.id,aim:u.turret,target:{x:shot.tx??shot.x+dx*shot.remainingRange,z:shot.tz??shot.z+dz*shot.remainingRange},rawDamage:shot.damage})});return shot;
 }
 // A muzzle can start glowing as a moving tank closes to firing range.
 // Estimate when the current target comes in range. The defence bot can
@@ -683,7 +701,7 @@ export function step(m,dt,inputs={}){
  if(m.status!=='playing')return;
  if(!Number.isFinite(dt)||dt<=0||dt>1/30+.000001)throw new Error('Use fixed steps <= 1/30');
  m.events=[];m.time+=dt;
- if(m.cfg.progression){
+ if(m.cfg.progression&&m.cfg.startLevel<RANKS.length){
   for(let i=m.pickups.length-1;i>=0;i--){
    const p=m.pickups[i];
    if(p.type==='star'&&m.time>=p.expiresAt)m.pickups.splice(i,1);
@@ -781,13 +799,19 @@ export function step(m,dt,inputs={}){
  if(m.outposts)for(const t of m.outposts)stepTower(m,t,dt);
  m.shots=m.shots.filter(s=>{
   s.life-=dt;
-  const n=Math.max(1,Math.ceil(Math.hypot(s.vx,s.vz)*(s.ballistic?1.4:1)*dt/.08),Math.ceil(dt*120));
+  const speed=Math.hypot(s.vx,s.vz);
+  const distance=speed*dt+(s.leadIn||0);
+  if(s.leadIn){
+   s.x-=s.vx/speed*s.leadIn;s.z-=s.vz/speed*s.leadIn;
+   s.remainingRange+=s.leadIn;s.leadIn=0;
+  }
+  const n=Math.max(1,Math.ceil(distance*(s.ballistic?1.4:1)/.08),Math.ceil(dt*120));
   for(let i=0;i<n;i++){
    if(s.ballistic){s.age=Math.min(s.flight,s.age+dt/n);const p=projectilePose(s);s.x=p.x;s.z=p.z;s.y=p.y;}
-   else{const speed=Math.hypot(s.vx,s.vz),travel=Math.min(speed*dt/n,s.remainingRange);s.x+=s.vx/speed*travel;s.z+=s.vz/speed*travel;s.remainingRange-=travel;}
+   else{const travel=Math.min(distance/n,s.remainingRange);s.x+=s.vx/speed*travel;s.z+=s.vz/speed*travel;s.remainingRange-=travel;}
    if(s.life<=0||Math.abs(s.x)>m.cfg.width/2||Math.abs(s.z)>m.cfg.height/2)return false;
    const wall=m.walls.find(w=>w.hp>0&&s.y<=w.h+.07&&Math.abs(s.x-w.x)<=w.w/2+.07&&Math.abs(s.z-w.z)<=w.d/2+.07);
-   if(wall){if(s.ballistic||s.weapon==='rocket')explode(m,s);else{damageWall(m,wall,s.damage+(s.breach&&m.cfg.progression?1:0));m.events.push({type:'impact',x:s.x,z:s.z});}return false;}
+   if(wall){if(s.ballistic||s.weapon==='rocket')explode(m,s);else{damageWall(m,wall,s.damage+(s.breach?1:0));m.events.push({type:'impact',x:s.x,z:s.z});}return false;}
    const target=[...m.units.filter(u=>u.team!==s.team&&u.hp>0),...(s.ownerKind==='tower'?[]:(m.outposts||[]).filter(t=>t.team!==s.team)),...(s.ownerKind==='tower'?[]:[m.bases[1-s.team]])].find(u=>u.hp>0&&s.y<=u.h+.07&&Math.hypot(u.x-s.x,u.z-s.z)<u.r+.07);
    if(target){
     if(s.ballistic||s.weapon==='rocket'){explode(m,s);return false;}

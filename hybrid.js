@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-import {createMatch,tankLevel,RANKS,handlingLimits,applyHandling,weaponCooldown,start,setPaused,step,trajectory,projectilePose,VERSIONS,availableWeapons} from './hybrid-state.mjs?v=grove-16';
+import {createMatch,tankLevel,RANKS,handlingLimits,applyHandling,weaponCooldown,start,setPaused,step,trajectory,projectilePose,VERSIONS,availableWeapons} from './hybrid-state.mjs?v=grove-17';
 import {BUILD_ID,DEFENSE,PROFILES,ARMOR,MAPS,mapRoad,supplyForecast,parseSeed} from './hybrid-experiments.mjs?v=20261008-t040-1';
 import {createRun,recordStep,recordEvent,finishRun,createStore} from './hybrid-session.mjs?v=20261008-t040-1';
 const $=id=>document.getElementById(id),viewport=$('viewport');
@@ -670,12 +670,12 @@ function visual(dt,events=[]){
  }
  for(const e of events){if(e.type==='baseShieldDisabled'){notice=(e.team===myTeam()?'Наша':'Вражеская')+' база открыта';noticeUntil=match.time+4;}if(e.type==='baseBlocked'){baseViews[e.team].shield.material.opacity=.4;}if(e.type==='baseDestroyed'){const f=baseViews[e.team].fx;if(f.age<0){f.age=0;f.root.visible=true;f.ruins.visible=true;endReveal=2.6;beep('baseDestroyed');updateCard();}}if(e.type==='supply_collect'&&e.unitId===myTank().id){notice=e.resourceType==='repair'?`Ремонт +${e.healthEffect}♥`:`Запас +${e.ammoEffect} ракет`;noticeUntil=match.time+4;}if(!['supply','combined'].includes(match.experiment)&&e.type==='collect'&&e.id===myTank().id){notice={rocket:'Найдено: 3 ракеты',rapid:'Найдено: 12 скорострельных',repair:'Ремонт +2♥'}[e.loot];noticeUntil=match.time+4;}if(['fire','towerFire','hit','impact','death','destroy','outpostDestroyed','baseBlocked','collect','shield_absorb','shield_recharge'].includes(e.type)){
  if(art&&['hit','impact','death','destroy','outpostDestroyed'].includes(e.type)){beep(e.type);continue;}
- const fx=new THREE.Mesh(rockGeo,fxMat);fx.position.set(e.x,.2,e.z);fx.scale.setScalar(e.type==='fire'?.18:.32);art?.burst(fx);scene.add(fx);flashes.push({mesh:fx,life:.2});beep(e.type==='fire'&&e.weapon==='arc'?'launch':e.type);if(e.type==='impact'&&e.r){fx.scale.setScalar(.4);flashes.at(-1).life=.35;const wave=new THREE.Mesh(ringGeo,fxMat);wave.rotation.x=-Math.PI/2;wave.position.set(e.x,.04,e.z);wave.scale.setScalar(.25);scene.add(wave);flashes.push({mesh:wave,life:.35});}}}
+ const fx=new THREE.Mesh(rockGeo,fxMat);fx.position.set(e.x,e.muzzleY??.2,e.z);fx.scale.setScalar(e.type==='fire'?.18:.32);art?.burst(fx);scene.add(fx);flashes.push({mesh:fx,life:.2});beep(e.type==='fire'&&e.weapon==='arc'?'launch':e.type);if(e.type==='impact'&&e.r){fx.scale.setScalar(.4);flashes.at(-1).life=.35;const wave=new THREE.Mesh(ringGeo,fxMat);wave.rotation.x=-Math.PI/2;wave.position.set(e.x,.04,e.z);wave.scale.setScalar(.25);scene.add(wave);flashes.push({mesh:wave,life:.35});}}}
  if(match.status==='playing'||match.status==='finished')for(let i=flashes.length-1;i>=0;i--){const f=flashes[i];f.life-=dt;f.mesh.scale.multiplyScalar(1+dt*4);if(f.life<=0){scene.remove(f.mesh);flashes.splice(i,1);}}
  animateRocketTrail(dt);animateBaseFX(dt);
  const tanks=[0,1].map(team=>match.units.find(u=>u.team===team&&u.kind==='tank'));
  updateSight(tanks[myTeam()]);
- const describe=(team)=>{const u=tanks[team],mins=match.units.filter(v=>v.team===team&&v.kind==='minion'&&v.hp>0).length;const level=tankLevel(u),rank=match.cfg.progression?RANKS[level-1].name+' ★ '+u.xp+'/'+(RANKS[level]?.xp??7)+'\n':'';
+ const describe=(team)=>{const u=tanks[team],mins=match.units.filter(v=>v.team===team&&v.kind==='minion'&&v.hp>0).length;const level=tankLevel(u),rank=match.cfg.progression?RANKS[level-1].name+' ★ '+u.xp+'/'+(RANKS[level]?.xp??7)+'\n':level>1?RANKS[level-1].name+'\n':'';
  return rank+`БАЗА ${match.bases[team].hp}/${match.cfg.baseHP} · ТАНК ${u.hp>0?u.hp+'♥':Math.max(0,u.respawn).toFixed(1)+'с'} · МИНЬОНЫ ${mins}/${match.cfg.minions}${match.outposts?'\n'+(match.bases[team].protected?'Защита: 2 ДОТа':'База открыта · '+match.outposts.filter(t=>t.team===team&&t.hp>0).length+' ДОТ'):''}${u.armor?'\nБРОНЯ '+u.armor.charges+'/2'+(u.armor.charges<2?' · '+Math.max(0,ARMOR.rechargeSeconds-(match.time-u.armor.lastHit)).toFixed(1)+'с / '+Math.max(0,ARMOR.rechargeDistance-u.armor.moved).toFixed(1)+'м':''):''}`;};
  $('blueScore').textContent=describe(0);$('pinkScore').textContent=describe(1);
  $('status').textContent=match.status==='playing'?`v${match.version} · ${Math.floor(match.time)}с`:match.status==='finished'?'БАЗА РАЗРУШЕНА':'ЛОКАЛЬНЫЙ БОЙ';
@@ -766,7 +766,7 @@ function closeHandling(){
  $('overlay').scrollTop=0;
 }
 function setRoomHandling(values){
- handling=applyHandling(match,values);
+ handling=applyHandling(match,values);dirty=true;
  if($('speedPanel')&&!$('speedPanel').hidden)showHandling(true);
 }
 function settingInput(key){
@@ -783,6 +783,9 @@ function showHandling(keepDevice=false){
   input.disabled=locked;input.value=handling[key];input.oninput();
  }
  $('progression').disabled=locked;$('progression').checked=!!handling.progression;
+ for(const el of panel.querySelectorAll('[name=startLevel]')){
+  el.disabled=locked;el.checked=Number(el.value)===handling.startLevel;
+ }
  if(!keepDevice){
   $('aimSensitivity').value=aimSensitivity;$('aimSensitivity').oninput();
   $('displayQuality').value=quality;
@@ -806,6 +809,12 @@ function setupHandling(){
  panel.setAttribute('aria-labelledby','speedTitle');
  panel.innerHTML=`<div class="settings-head"><h2 id="speedTitle">Настройки танка</h2>
  <label class="rank-option" for="progression">Прокачка <input type="checkbox" role="switch" id="progression"></label></div>
+ <div class="rank-row" role="radiogroup" aria-labelledby="rankTitle">
+  <span id="rankTitle">Стартовый уровень</span>
+  <div class="rank-choices">${RANKS.map(({name},i)=>`
+   <label><input type="radio" name="startLevel" value="${i+1}"><span><b>${['I','II','III'][i]}</b> ${name}</span></label>`).join('')}
+  </div>
+ </div>
  <p id="speedNote"></p>
  <div class="tank-settings">
  <div>
@@ -838,11 +847,17 @@ function setupHandling(){
  </div>`;
  overlay.append(panel);
  const guide=document.createElement('p');
- guide.textContent='Прокачка за бой. Миньон даёт 1 очко, звезда и танк соперника — 2, ДОТ — 3. Ветеран (3) стреляет более быстрыми снарядами. Гвардеец (7) выпускает два подряд и быстрее ломает кирпичи. При гибели теряешь ступень. Отключение прокачки обнуляет опыт обоих танков.';
+ guide.textContent='Прокачка за бой. Миньон даёт 1 очко, звезда и танк соперника — 2, ДОТ — 3. Ветеран (3) стреляет более быстрыми снарядами. Гвардеец (7) стреляет из двух пушек и быстрее ломает кирпичи. При гибели теряешь ступень до стартового уровня. Без прокачки уровень фиксирован.';
  $('instructions').append(guide);
- $('progression').onchange=()=>{
-  $('speedNote').textContent=$('progression').checked?'Уровни за 3 и 7 очков. Звезда и танк дают 2, миньон 1, ДОТ 3.':'Оба танка останутся базовыми. Накопленный опыт сбросится.';
- };
+ function explainRank(){
+  const selected=Number(panel.querySelector('[name=startLevel]:checked').value);
+  const name=RANKS[selected-1].name;
+  $('speedNote').textContent=(!$('progression').checked||selected===3)
+   ?`Оба танка останутся на уровне «${name}» весь бой.`
+   :`Оба танка начнут с уровня «${name}» и не опустятся ниже.`;
+ }
+ $('progression').onchange=explainRank;
+ for(const el of panel.querySelectorAll('[name=startLevel]'))el.onchange=explainRank;
  const aim=$('aimSensitivity');
  aim.oninput=()=>{
   const text=aim.value+'%';
@@ -861,6 +876,8 @@ function setupHandling(){
  }
  $('speedReset').onclick=()=>{
   $('progression').checked=true;
+  panel.querySelector('[name=startLevel][value="1"]').checked=true;
+  explainRank();
   aim.value=defaultAim;aim.oninput();$('displayQuality').value='native';
   for(const key of Object.keys(handlingLimits)){
    const input=settingInput(key);input.value=handlingLimits[key].initial;input.oninput();
@@ -877,8 +894,9 @@ function setupHandling(){
    const settings=Object.keys(handlingLimits);
    const values=Object.fromEntries(settings.map(key=>[key,settingInput(key).valueAsNumber]));
    values.progression=Number($('progression').checked);
+   values.startLevel=Number(panel.querySelector('[name=startLevel]:checked').value);
    if(Object.keys(values).some(key=>values[key]!==handling[key])){
-    handling=applyHandling(match,values);
+    handling=applyHandling(match,values);dirty=true;
     if(run)recordEvent(run,{type:'handling',...handling},match.time);
     try{localStorage.setItem(handlingKey,JSON.stringify(handling));}catch{}
     room?.handlingChanged();
@@ -922,7 +940,7 @@ if(useGrove){
  document.querySelector('main').inert=true;
  $('play').disabled=true;
  $('title').textContent='Загружаем карту…';
- import('./grove/grove-play.mjs?v=21')
+ import('./grove/grove-play.mjs?v=22')
  .then(module=>module.mount({scene,scenery,renderer,sun,match,unitViews,baseViews,mapRoad,camera,outpostViews,rocketLabel}))
  .then(result=>{
   art=result;viewport.dataset.tank='grove';$('difficulty').value=match.cfg.difficulty||difficulty;$('difficulty').addEventListener('change',()=>reset('variant_change'));$('map').value=match.map;
