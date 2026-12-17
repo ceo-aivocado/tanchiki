@@ -54,7 +54,7 @@ function createGrove(){
 }
 function createMaze(){
  // Original layout: staggered gates, junctions and side pockets, rather than two straight lanes.
- const cells=new Map(),put=(x,z)=>cells.set(`${x},${z}`,{id:`maze-${x}-${z}`,x,z,w:.94,d:.94,h:.65,hp:3});
+ const cells=new Map(),put=(x,z)=>cells.set(`${x},${z}`,{id:`maze-${x}-${z}`,kind:'brick',x,z,w:.94,d:.94,h:.65,hp:3});
  for(const [x,rows] of [[-6,[-5,-4,-3,-2,1,2,3,4]],[-4,[-3,-2,-1,0,1]],[-2,[-5,-4,-3,2,3,4,5]],[0,[-3,-2,-1,0,1,2,3]]]){
   for(const z of rows){put(x,z);if(x!==0)put(-x,-z);}
  }
@@ -140,6 +140,9 @@ const groveLevels={
  normal:{think:.23,reaction:.47,error:.145,lead:.58,arc:5.25,dodge:.65,pace:.71,volley:3,pause:2.65},
  veteran:{think:.12,reaction:.2,error:.033,lead:.92,arc:6.3,dodge:1.17,pace:1,volley:7,pause:1.1}
 };
+// A two-shot retreat lets every pair of maze patrols respawn before the
+// next breach. Extend a single volley without shortening the reaction delay.
+const mazeLevels={...groveLevels,relaxed:{...groveLevels.relaxed,pace:.64,volley:3,pause:2.95}};
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 function groveObstacle(m,u,t){
  const dx=t.x-u.x,dz=t.z-u.z;
@@ -208,8 +211,18 @@ function groveDodge(m,u,settings){
  }
  return result;
 }
+// A distant launch reveals its origin on impact, not the shooter's later moves.
+// If a final volley can win the race, finish the push instead of turning back.
+function baseAlarm(m,u){
+ const own=m.bases[u.team],enemy=m.bases[1-u.team],raid=own.raid;
+ if(!raid)return null;
+ if(raid.until<=m.time||dist(u,raid)<1.25){own.raid=null;return null;}
+ if(enemy.hp<=m.cfg.tankDamage&&dist(u,enemy)<m.cfg.directRange+enemy.r&&!groveObstacle(m,u,enemy))return null;
+ return raid;
+}
 function groveAI(m,u){
- const chief=u.kind==='tank',settings=chief?groveLevels[m.cfg.difficulty]:helperSettings;
+ const levels=m.map==='maze'?mazeLevels:groveLevels;
+ const chief=u.kind==='tank',settings=chief?(levels[m.cfg.difficulty]??levels.normal):helperSettings;
  const b=u.brain??={until:0,rev:-1,targetId:null,lockedAt:0,command:{},flank:chief?(random(u)<.5?1:-1):Math.sign(u.lane)};
  if(b.until>m.time&&b.rev===m.navRevision)return {...b.command,fire:false};
  b.until=m.time+settings.think+(chief?0:random(u)*.05);b.rev=m.navRevision;
@@ -224,7 +237,8 @@ function groveAI(m,u){
  const threat=foes.filter(o=>dist(o,own)<(chief?5.1:3.5)).sort((a,b)=>dist(own,a)-dist(own,b))[0];
  // Commit to intercepting an attacker at the base. A distant guard can
  // still fire on the way home, but must not park next to a decoy.
- const intercept=chief&&threat&&dist(own,threat)<2.8;
+ const alarm=chief&&!threat&&baseAlarm(m,u);
+ const intercept=!!alarm||chief&&threat&&dist(own,threat)<2.8;
  const lane=b.flank;
  let goal=base,target=null,best=-Infinity;
  u.intent=chief?'attack':'patrol';
@@ -242,12 +256,21 @@ function groveAI(m,u){
   if(intercept&&o===threat&&o.shield<=.12){target=o;break;}
   if(score>best){best=score;target=o;}
  }
- if(chief&&threat&&(!target||dist(u,threat)<4.6||intercept)){
+ // A distant escort across several walls is not an immediate threat.
+ // Open a nearby gate or finish the siege instead of orbiting the corridor.
+ if(chief&&m.map==='maze'&&!threat&&!alarm){
+  const gate=groveObstacle(m,u,base);
+  const breach=gate&&Number.isFinite(gate.hp)&&dist(u,gate)<3.15;
+  if(dist(u,base)<=settings.arc+base.r||(breach&&(!target||dist(u,target)>2.3)))target=base;
+ }
+ if(alarm){
+  goal=alarm;u.intent='defend';
+ }else if(chief&&threat&&(!target||dist(u,threat)<4.6||intercept)){
   goal=threat;u.intent='defend';
  }else if(u.x*sign<1.2){
   goal={x:sign*3,z:lane*2};
  }
- if(chief&&!threat&&u.hp<4){
+ if(chief&&!threat&&!alarm&&u.hp<4){
   const repair=m.pickups.find(p=>p.type==='repair'&&dist(u,p)<4);
   if(repair){goal=repair;u.intent='repair';}
  }
@@ -273,8 +296,13 @@ function groveAI(m,u){
   const tx=focus.x+(focus.vx||0)*lead-u.x,tz=focus.z+(focus.vz||0)*lead-u.z;
   aim=angle(tx,tz)+b.miss;range=clamp(Math.hypot(tx,tz),2,8);
   const hasShot=(direct||arc||u.shell==='rocket')&&!(target.shield>.12);
+  // Losing the firing solution behind cover or a spawn shield interrupts
+  // the lock even if the same opponent remains the preferred target.
+  if(chief&&m.cfg.adaptiveGuard&&!hasShot)b.lockedAt=m.time;
   fireNow=hasShot&&m.time-b.lockedAt>=(chief?settings.reaction:.29)&&u.cooldown<=0;
-  if(chief&&hasShot&&!fireNow){
+  // Regrouping can outlast the reload. Telegraph the first volley back
+  // without changing the firing or movement decisions below.
+  if(chief&&hasShot&&(!fireNow||b.withdrawUntil>m.time)){
    // Cue the next decision, including reaction time. Do not reveal a position.
    const ready=Math.max(b.lockedAt+settings.reaction,m.time+u.cooldown,b.withdrawUntil||0);
    b.windingUp=true;b.readyAt=b.until+Math.max(0,Math.ceil((ready-b.until)/settings.think))*settings.think;
@@ -297,7 +325,7 @@ function groveAI(m,u){
   const withdrawing=b.withdrawUntil>m.time;
   if(withdrawing){
    fireNow=false;
-   if(!threat){
+   if(!threat&&!alarm){
     u.intent='regroup';
     motion=grovePath(m,u,{x:clamp(u.x-sign*2,-7,7),z:lane*3},lane);
    }
@@ -306,7 +334,7 @@ function groveAI(m,u){
    b.burst=(b.burst||0)+1;
    if(b.burst>=settings.volley){b.burst=0;b.withdrawUntil=m.time+settings.pause;}
   }
-  if(!threat){
+  if(!threat&&!alarm){
    const scale=settings.pace*(m.time<6?.65:1);
    motion.x*=scale;motion.z*=scale;
   }
@@ -386,6 +414,11 @@ function damage(m,target,amount,s){
  if(target.shield>0)return;const applied=Math.min(target.hp,amount);target.hp=Math.max(0,target.hp-amount);if(m.outposts&&!target.kind&&applied>0){target.lastHit=m.time;target.lastAttacker=attacker.id;}
  m.events.push({type:'hit',x:target.x,z:target.z,team:target.team,...({attacker:{id:s.owner,team:s.team,kind:attacker.kind},target:target.id||`base-${target.team}`,...(m.outposts?{targetType:target.kind||'base'}: {}),weapon:s.weapon,rawDamage,appliedDamage:applied})});
  if(applied>0&&target.kind==='tank'&&attacker.kind==='tank'&&m.outposts){const a=m.units.find(u=>u.id===s.owner);for(const t of m.outposts)if(t.team===target.team&&t.hp>0&&Math.hypot(t.x-target.x,t.z-target.z)<=DEFENSE.range&&towerEligible(m,t,a)){t.aggro=a.id;t.aggroUntil=m.time+DEFENSE.retaliation;m.events.push({type:'outpostAggro',id:t.id,team:t.team,target:a.id,targetType:'tank',attacker,until:t.aggroUntil,x:t.x,z:t.z});}}
+ if(!target.kind&&target.team===1&&m.bot&&m.cfg.adaptiveGuard&&m.experiment==='legacy'&&m.version==='0.3'&&
+    applied>0&&target.hp>0&&target.hp<=m.cfg.baseHP*.4&&s.ballistic&&attacker.kind==='tank'&&
+    Number.isFinite(s.ox)&&Number.isFinite(s.oz)){
+  target.raid={x:s.ox,z:s.oz,until:m.time+m.cfg.tankArcDelay+.65};
+ }
  if(!target.kind)m.events.push({type:'baseDamage',attacker:{id:s.owner,team:s.team,kind:attacker.kind},target:`base-${target.team}`,weapon:s.weapon,rawDamage,appliedDamage:applied});
  if(!target.kind&&target.hp===0)m.events.push({type:'baseDestroyed',team:target.team,x:target.x,z:target.z});
  if(target.kind&&target.hp===0){if(['supply','combined'].includes(m.experiment)){target.ammo={rocket:0,rapid:0};target.shell='arc';}target.respawn=target.kind==='tank'?m.cfg.tankRespawn:m.cfg.minionRespawn;target.vx=target.vz=0;m.events.push({type:'death',id:target.id,x:target.x,z:target.z,...(m.experiment!=='legacy'?{team:target.team,kind:target.kind,lane:target.assignedLane}: {})});}
@@ -400,7 +433,7 @@ function damageWall(m,w,amount){
  }
 }
 export function availableWeapons(u){return ['arc','direct',...['rocket','rapid'].filter(w=>u.ammo[w]>0)];}
-function collect(m,u){
+function collect(m,u,manualPads){
  if(m.version!=='0.3'||u.kind!=='tank'||u.hp<=0)return;
  m.pickups=m.pickups.filter(p=>{
   if(Math.hypot(p.x-u.x,p.z-u.z)>u.r+.35)return true;
@@ -408,7 +441,11 @@ function collect(m,u){
   if(['supply','combined'].includes(m.experiment)&&p.type==='rocket'&&u.ammo.rocket>=SUPPLY.ammoCap)return true;
   const healthBefore=u.hp,ammoBefore=u.ammo.rocket;
   if(p.type==='repair')u.hp=Math.min(u.maxHP,u.hp+2);
-  else{u.ammo[p.type]=Math.min(p.type==='rocket'?6:24,u.ammo[p.type]+(p.type==='rocket'?3:12));u.shell=p.type;}
+  else{
+   u.ammo[p.type]=Math.min(p.type==='rocket'?6:24,u.ammo[p.type]+(p.type==='rocket'?3:12));
+   // A supply pickup can coincide with the firing tick of the other pad.
+   if(!manualPads)u.shell=p.type;
+  }
   if(['supply','combined'].includes(m.experiment))m.events.push({type:'supply_collect',id:p.id,pointId:p.pointId,resourceType:p.type,unitId:u.id,team:u.team,time:m.time,x:p.x,z:p.z,healthEffect:u.hp-healthBefore,ammoEffect:u.ammo.rocket-ammoBefore,healthAfter:u.hp,ammoAfter:u.ammo.rocket});
   m.events.push({type:'collect',id:u.id,x:u.x,z:u.z,loot:p.type});return false;
  });
@@ -429,10 +466,42 @@ export function fire(m,u){
  if(m.version!=='0.1'){u.vx-=dx*m.cfg.recoil;u.vz-=dz*m.cfg.recoil;}
  m.events.push({type:'fire',id:u.id,x:shot.x,z:shot.z,weapon,...({team:u.team,kind:u.kind,shotId:shot.id,aim:u.turret,target:{x:shot.tx??shot.x+dx*shot.remainingRange,z:shot.tz??shot.z+dz*shot.remainingRange},rawDamage:shot.damage})});return shot;
 }
+// A muzzle can start glowing as a moving tank closes to firing range.
+// Estimate when the current target comes in range. The defence bot can
+// spend this approach time aiming, but must recheck its line of fire.
+function shotWindow(m,u,target,d,limit,clear){
+ const fire=clear&&d<limit;
+ if(fire||!m.cfg.adaptiveGuard||m.version!=='0.3'||u.kind!=='tank'||u.cooldown>.42)return {fire};
+ if(!clear){
+  // Only fixed objectives are known around corners. Never track a hidden unit.
+  if(target.protected||(target.kind&&target.kind!=='tower')||d>limit+1.25)return {fire};
+  const point={x:u.x+.33*u.vx,z:u.z+.33*u.vz};
+  if(dist(point,target)<limit&&clearSegment(m,u,u,point)&&lineOfFire(m,point,target)){
+   return {fire,windup:m.time+.24};
+  }
+  return {fire};
+ }
+ const dx=target.x-u.x,dz=target.z-u.z;
+ const closing=((u.vx-(target.vx||0))*dx+(u.vz-(target.vz||0))*dz)/d;
+ const eta=closing>.25?(d-limit)/closing:Infinity;
+ if(eta>.42||(target.shield||0)>eta||!lineOfFire(m,u,target))return {fire};
+ return {fire,windup:m.time+Math.max(eta,1/60)};
+}
 function ai(m,u){
  if(m.outposts)return defenseAI(m,u);
  if(m.experiment!=='legacy')return studyAI(m,u);
  if(m.version==='0.3'&&m.map==='grove')return groveAI(m,u);
+ if(m.version==='0.3'&&m.map==='maze'&&m.cfg.adaptiveGuard&&u.kind==='tank')return groveAI(m,u);
+ // On the other classic maps keep the existing lane plan, except when
+ // an enemy commander slips past the escorts into direct range of our base.
+ if(m.version==='0.3'&&u.kind==='tank'){
+  const own=m.bases[u.team];
+  const intruder=m.units.find(o=>o.kind==='tank'&&o.team!==u.team&&o.hp>0);
+  if(baseAlarm(m,u)||(intruder&&dist(intruder,own)<m.cfg.directRange+own.r+(u.brain ? .45 : 0))){
+   return groveAI(m,u);
+  }
+  if(u.brain){u.brain=null;u.route=null;}
+ }
  if(m.version==='0.3'&&m.map==='maze')return mazeAI(m,u);
  const base=m.bases[1-u.team],dir=u.team===0?1:-1;
  const human=m.units.find(o=>o.team!==u.team&&o.kind==='tank'&&o.hp>0);
@@ -463,7 +532,7 @@ function ai(m,u){
   const md=Math.hypot(mx,mz),flight=u.shell==='arc'?m.cfg.highFlight:distance/8;
   const tx=shootTarget.x+(shootTarget.vx||0)*flight,tz=shootTarget.z+(shootTarget.vz||0)*flight;
   const ad=Math.hypot(tx-u.x,tz-u.z);
-  return {x:md>.15?mx/md:0,z:md>.15?mz/md:0,aim:angle(tx-u.x,tz-u.z),fire:distance<(m.version==='0.3'&&u.shell==='direct'?m.cfg.directRange+u.r+shootTarget.r:6.5),range:clamp(ad,2,8)};
+  return {aimId:shootTarget.id||'base',x:md>.15?mx/md:0,z:md>.15?mz/md:0,aim:angle(tx-u.x,tz-u.z),...shotWindow(m,u,shootTarget,distance,m.version==='0.3'&&u.shell==='direct'?m.cfg.directRange+u.r+shootTarget.r:6.5,true),range:clamp(ad,2,8)};
  }
  // Opposite teams use the two shoulders of each wide lane, avoiding a permanent pile-up.
  const goalX=dir*6.4,goalZ=u.lane;
@@ -521,7 +590,7 @@ export function step(m,dt,inputs={}){
    u.respawn-=dt;
    const spawn=u.respawn<=0&&chooseSpawn(m,u);
    if(spawn){
-    u.x=spawn.x;u.z=spawn.z;u.hp=u.maxHP;u.ammo={rocket:0,rapid:0};u.shell='arc';u.cooldown=.3;u.shield=.8;u.vx=u.vz=0;u.patrol=null;u.route=null;if(m.map==='grove')u.brain=null;u.stuck=0;u.bestDistance=undefined;u.detours=0;if(m.experiment!=='legacy'){u.stage=0;u.assignedLane=null;}if(u.armor)u.armor={charges:ARMOR.maxCharges,lastHit:m.time,moved:0};if(m.outposts){u.siegeId=null;u.siegeGun=false;}m.events.push({type:'respawn',id:u.id,x:u.x,z:u.z,...(m.experiment!=='legacy'?{team:u.team,kind:u.kind}: {})});
+    u.x=spawn.x;u.z=spawn.z;u.hp=u.maxHP;u.ammo={rocket:0,rapid:0};u.shell='arc';u.cooldown=.3;u.shield=.8;u.vx=u.vz=0;u.patrol=null;u.route=null;if(m.map==='grove'||u.brain)u.brain=null;u.stuck=0;u.bestDistance=undefined;u.detours=0;if(m.experiment!=='legacy'){u.stage=0;u.assignedLane=null;}if(u.armor)u.armor={charges:ARMOR.maxCharges,lastHit:m.time,moved:0};if(m.outposts){u.siegeId=null;u.siegeGun=false;u.contact=null;u.primedUntil=0;}if(u.aimLock)u.aimLock=null;m.events.push({type:'respawn',id:u.id,x:u.x,z:u.z,...(m.experiment!=='legacy'?{team:u.team,kind:u.kind}: {})});
    }
    continue;
   }
@@ -542,7 +611,38 @@ export function step(m,dt,inputs={}){
   const beforeX=u.x,beforeZ=u.z;move(m,u,u.vx*dt,u.vz*dt);
   const navPoint=u.patrol?.point||u.route?.point;
   if((length>.1||(navPoint&&Math.hypot(u.x-navPoint.x,u.z-navPoint.z)>.2))&&Math.hypot(u.x-beforeX,u.z-beforeZ)<dt*.15)u.stuck+=dt;else u.stuck=Math.max(0,u.stuck-dt);
-  collect(m,u);if(c.fire)fire(m,u);
+  if(m.cfg.adaptiveGuard&&m.bot&&u.team===1&&u.kind==='tank'){
+   const aimId=m.outposts?u.target:c.aimId;
+   if(m.version==='0.3'&&aimId){
+    // A newly exposed target gets a reaction window. Count time already
+    // spent tracking it on approach and near the end of a reload.
+    if(!c.windup&&(!c.fire||u.cooldown>.42))u.aimLock=null;
+    else{
+     if(u.aimLock?.id!==aimId){
+      const delay=m.cfg.difficulty==='relaxed'?.31:m.cfg.difficulty==='veteran'?.17:.24;
+      u.aimLock={id:aimId,ready:m.time+delay};
+     }
+     if(m.time+1e-8<u.aimLock.ready){
+      c.fire=false;
+      c.windup=Math.max(c.windup||0,u.aimLock.ready);
+     }
+    }
+   }else if(u.aimLock)u.aimLock=null;
+   // A sub-tick reload may round to "now" when added to a long match clock.
+   const reload=m.time+Math.max(dt,u.cooldown);
+   u.primedUntil=c.fire&&u.cooldown===0?0:c.windup?Math.max(c.windup,reload)
+    :!u.brain&&c.fire&&u.cooldown>0?reload:0;
+  }
+  collect(m,u,c.manualPads);
+  if(c.fire){
+   const shot=fire(m,u);
+   // A rapid reload can finish before the bot thinks again. Keep the
+   // muzzle hot between rounds of a burst without changing its cadence.
+   if(shot?.weapon==='rapid'&&m.cfg.adaptiveGuard&&u.brain&&!(u.brain.withdrawUntil>m.time)){
+    u.brain.windingUp=true;
+    u.brain.readyAt=Math.max(u.brain.until,m.time+u.cooldown);
+   }
+  }
  }
  collideUnits(m);
  if(m.outposts)for(const t of m.outposts)stepTower(m,t,dt);
@@ -590,7 +690,7 @@ function studyAI(m,u){
   const lane=target===base?-3:target.z,goal=target===base?{x:dir*6.4,z:lane}:{x:target.x-dir*1.8,z:lane};motion=clearSegment(m,u,u,goal)?steering(u,goal):route(m,u,goal);
  }
  const d=Math.hypot(target.x-u.x,target.z-u.z),clear=lineOfFire(m,u,target);if(clear&&d<(target===base?(u.kind==='tank'?5:3):2.3))motion={x:0,z:0};
- return {...motion,aim:angle(target.x-u.x,target.z-u.z),range:clamp(d,2,8),fire:clear&&d<(u.shell==='arc'?6.5:m.cfg.directRange+u.r+target.r)};
+ return {...motion,aimId:target.id??'base',aim:angle(target.x-u.x,target.z-u.z),range:clamp(d,2,8),...shotWindow(m,u,target,d,u.shell==='arc'?6.5:m.cfg.directRange+u.r+target.r,clear)};
 }
 
 function towerEligible(m,t,u){return !!u&&u.hp>0&&u.team!==t.team&&Math.hypot(u.x-t.x,u.z-t.z)<=DEFENSE.range+1e-9&&lineOfFire(m,t,u);}
@@ -611,15 +711,77 @@ function defenseAI(m,u){
   target=tower;u.intent='siege';motion={x:original.x,z:original.z};u.shell='direct';
   const close=m.units.filter(o=>o.team!==u.team&&o.hp>0&&Math.hypot(o.x-u.x,o.z-u.z)<2.5&&lineOfFire(m,u,o)).sort((a,b)=>Math.hypot(a.x-u.x,a.z-u.z)-Math.hypot(b.x-u.x,b.z-u.z)||a.id.localeCompare(b.id))[0];if(close&&Math.hypot(tower.x-u.x,tower.z-u.z)>3.9){target=close;u.intent='engage';}
  }else{
-  const own=m.bases[u.team],forts=m.outposts.filter(t=>t.team===u.team&&t.hp>0),threat=m.units.filter(o=>o.team!==u.team&&o.hp>0&&lineOfFire(m,u,o)&&(Math.hypot(o.x-own.x,o.z-own.z)<4.8||(own.lastAttacker===o.id&&m.time-own.lastHit<4)||forts.some(t=>Math.hypot(o.x-t.x,o.z-t.z)<3.4||(t.lastAttacker===o.id&&m.time-t.lastHit<4)))).sort((a,b)=>Math.hypot(a.x-own.x,a.z-own.z)-Math.hypot(b.x-own.x,b.z-own.z))[0];
+  const own=m.bases[u.team],forts=m.outposts.filter(t=>t.team===u.team&&t.hp>0);
+  const attackedBy=(post,o)=>post.lastAttacker===o.id&&m.time-post.lastHit<4;
+  let threat=m.units.filter(o=>o.team!==u.team&&o.hp>0&&lineOfFire(m,u,o)&&(
+   dist(o,own)<4.8||attackedBy(own,o)||forts.some(t=>dist(o,t)<3.4||attackedBy(t,o))
+  )).sort((a,b)=>dist(a,own)-dist(b,own))[0];
+  // Respond to a recent hit from cover on our half. The alarm reveals the
+  // damaged objective, never a hidden shooter's position. The relaxed bot
+  // keeps the original visible-threat rule. Veterans also cover weak forts.
+  if(m.cfg.adaptiveGuard&&m.cfg.difficulty!=='relaxed'&&!threat&&u.x*dir<0){
+   const veteran=m.cfg.difficulty==='veteran';
+   const raider=m.units.find(o=>o.team!==u.team&&o.kind==='tank'&&o.hp>0);
+   const recent=t=>raider&&t.lastAttacker===raider.id&&m.time-t.lastHit<(veteran?3:2.4);
+   // Losing a fort opens the base. Remember that lane for the full four
+   // seconds, enough to round the wall without reversing halfway there.
+   const alarm=recent(own)?own:m.outposts.find(t=>t.team===u.team&&(
+    t.hp<=0 ? raider&&attackedBy(t,raider) : veteran&&t.hp<=t.maxHP/2&&recent(t)
+   ));
+   if(alarm){
+    if(lineOfFire(m,u,raider))threat=raider;
+    else{
+     const gate=alarm===own?(m.outposts.find(t=>t.team===u.team&&t.hp<=0)||own):alarm;
+     const point={x:gate.x+dir*1.15,z:gate.z};
+     u.intent='defend';u.target=alarm.id||('base-'+u.team);u.contact=null;
+     const move=clearSegment(m,u,u,point)?steering(u,point):route(m,u,point);
+     return {...move,aim:angle(point.x-u.x,point.z-u.z),fire:false};
+    }
+   }
+  }
   if(threat){target=threat;u.intent='defend';u.shell='direct';}
   else{
    const wave=m.units.filter(o=>o.team===u.team&&o.kind==='minion'&&o.hp>0).sort((a,b)=>b.x*dir-a.x*dir)[0];
    target=(base.protected?enemy.find(t=>t.lane===wave?.assignedLane)||enemy[0]:null)||base;u.intent='attack';if(u.siegeId!==target.id){u.siegeId=target.id;u.siegeGun=false;}if(target.kind==='tower'&&wave&&Math.hypot(wave.x-target.x,wave.z-target.z)<DEFENSE.range&&Math.hypot(u.x-target.x,u.z-target.z)<3.9)u.siegeGun=true;u.shell=u.siegeGun?'direct':'arc';
   }
-  const goal={x:target.x-dir*(target.kind==='tower'?2.8:target===base?3.2:1.8),z:target.z};motion=clearSegment(m,u,u,goal)?steering(u,goal):route(m,u,goal);
+  // Enter through the breach instead of repeatedly crossing the live fort's field of fire.
+  const goal={x:target.x-dir*(target.kind==='tower'?2.8:target===base?3.2:1.8),z:target.z};
+  if(m.cfg.adaptiveGuard&&target===base&&enemy.length===1){
+   const breach=m.outposts.find(t=>t.team!==u.team&&t.hp<=0);
+   if(breach&&u.x*dir<breach.x*dir-1){
+    goal.x=breach.x-dir*.6;goal.z=breach.z;
+   }
+  }
+  motion=clearSegment(m,u,u,goal)?steering(u,goal):route(m,u,goal);
+  const previousContact=u.contact;u.contact=null;
+  // Keep moving towards the objective. Return fire on visible pursuers
+  // when the objective itself is out of range. Never chase a decoy.
+  if(m.cfg.adaptiveGuard&&u.intent==='attack'&&u.cooldown<=.42){
+   const canSiege=dist(u,target)<(u.shell==='arc'?6.5:m.cfg.directRange+u.r+target.r)&&lineOfFire(m,u,target);
+   if(!canSiege){
+    let closest=null,range=2.8;
+    for(const other of m.units){
+     if(other.team===u.team||other.hp<=0||other.shield>.12)continue;
+     const d=dist(u,other);
+     if(d<range&&lineOfFire(m,u,other)){closest=other;range=d;}
+    }
+    if(closest){
+     const lead=Math.max(0,range-u.r-.08)/8;
+     const dx=closest.x+closest.vx*lead-u.x,dz=closest.z+closest.vz*lead-u.z;
+     if(previousContact!==closest.id)u.reactAt=m.time+.3;
+     u.contact=closest.id;
+     u.shell='direct';u.intent='engage';u.target=closest.id;
+     return {...motion,aim:angle(dx,dz),range:clamp(range,2,8),fire:m.time>=u.reactAt,windup:u.reactAt};
+    }
+   }
+  }
  }
  u.target=target.id||`base-${target.team}`;
- const d=Math.hypot(target.x-u.x,target.z-u.z),clear=lineOfFire(m,u,target);if(clear&&d<(u.kind==='minion'?2.8:target.kind==='tower'?2.8:u.shell==='arc'?4:2.3))motion={x:0,z:0};
- return {...motion,aim:angle(target.x-u.x,target.z-u.z),range:clamp(d,2,8),fire:!target.protected&&clear&&d<(u.shell==='arc'?6.5:m.cfg.directRange+u.r+target.r)};
+ const d=Math.hypot(target.x-u.x,target.z-u.z),clear=lineOfFire(m,u,target);if(clear&&d<(u.kind==='minion'?2.8:target.kind==='tower'?2.8:u.shell==='arc'?4:2.3)){
+  motion={x:0,z:0};
+  // Holding a firing position is intentional. Discard the old waypoint
+  // so the movement watchdog cannot mistake it for a blocked route.
+  if(m.cfg.adaptiveGuard){u.route=null;u.stuck=0;}
+ }
+ return {...motion,aim:angle(target.x-u.x,target.z-u.z),range:clamp(d,2,8),...shotWindow(m,u,target,d,u.shell==='arc'?6.5:m.cfg.directRange+u.r+target.r,!target.protected&&clear)};
 }

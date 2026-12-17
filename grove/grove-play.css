@@ -54,13 +54,11 @@ footer{justify-content:center;color:#bcd9ce}
  body[data-experiment="combined"] #ordersPanel{top:66px}
  body[data-experiment="combined"] #overlay #defenseInfo{font-size:11px;padding:3px}
  #overlay .card:has(#experiment option[value="combined"]:checked) #message{display:none}
- #overlay .card:has(#experiment option[value="combined"]:checked) #play{position:sticky;bottom:0}
 }
 @media(max-height:370px){
  .scoreboard>span{padding:3px;font-size:9px}
  body[data-experiment="combined"] #ordersPanel{top:52px}
  .base-health{width:58px;font-size:8px}
- #overlay #play{position:sticky;bottom:0}
 }
 
 #quickKeys{font-size:12px;color:#cce9dd;line-height:1.4;margin:0 0 10px}
@@ -83,3 +81,64 @@ footer{justify-content:center;color:#bcd9ce}
 #matchTotals div:nth-child(2) strong{color:#84f2db}
 #matchTotals+#experimentSetup{margin-top:6px}
 @media(max-height:550px){#matchTotals{margin:6px 0}#matchTotals strong{font-size:16px}}
+
+#battleStrip,#gunMode,#thumbHint,#thumbGuide{display:none}
+@media(pointer:coarse),(max-width:900px){
+ #gunMode{display:flex}
+ #gunStyle{width:57%}
+ #thumbGuide,#thumbHint{display:block;color:#c1e5d7;line-height:1.3;font-size:12px}
+ #quickKeys{display:none}
+ #overlay .card{padding-inline:max(14px,env(safe-area-inset-left))}
+ #overlay #experimentSetup label{margin-block:3px}
+ #overlay .card #experimentInfo,#overlay .card #defenseInfo{font-size:11px}
+}
+@media (orientation:landscape) and (pointer:coarse),(orientation:landscape) and (max-width:900px){
+ body.driving main{position:fixed;inset:0;max-width:none;width:100%;height:100dvh;padding:0;overflow:hidden}
+ body.driving #viewport{position:absolute;inset:0;border-radius:0}
+ body.driving header{position:absolute;top:max(5px,env(safe-area-inset-top));left:max(6px,env(safe-area-inset-left));right:max(6px,env(safe-area-inset-right));min-height:0;height:44px;display:flex;justify-content:center;align-items:start;pointer-events:none;z-index:4;background:none}
+ body.driving header>:not(#battleStrip):not(#pause),body.driving footer,body.driving .scoreboard,body.driving #supplyStatus,body.driving #studyStatus,body.driving #orderStatus1,body.driving .base-health,body.driving #touch #arc,body.driving #touch #shell{display:none}
+ body.driving #pause{pointer-events:auto;position:absolute;right:0;top:0;min-width:44px;min-height:44px;border-radius:50%;font-size:17px;font-weight:900;color:#fff;border:1px solid #fbffe950;background:#0a2621d9;box-shadow:0 2px 5px #082b2755}
+ body.driving #battleStrip{display:flex;align-items:start;gap:6px;font-variant-numeric:tabular-nums;max-width:calc(100% - 106px);pointer-events:none}
+ #battleStrip>div,#battleStrip time{position:relative;border-radius:12px;overflow:hidden;white-space:nowrap;line-height:1.2;background:#0a2725db;color:var(--ink);border:1px solid #f9fff437;box-shadow:0 2px 6px #0a201738;padding:5px 10px 7px;text-shadow:0 1px 2px #0009}
+ #battleStrip .aqua{--ink:#78fff2}
+ #battleStrip .ruby{--ink:#ffa9bc;text-align:right}
+ #battleStrip strong{font-size:13px;color:var(--ink);letter-spacing:0;font-weight:850}
+ #battleStrip span{font-size:10px;color:#eef9ee;margin-left:8px}
+ #battleStrip time{font-size:14px;color:#fff5bf;font-weight:800;text-align:center}
+ #battleStrip i{position:absolute;bottom:0;left:0;width:var(--base);height:3px;background:var(--ink)}
+ #battleStrip .ruby i{left:auto;right:0}
+ #battleStrip .danger{box-shadow:inset 0 0 0 2px #ffba6e;background:#682913dc}
+ body.driving #ordersPanel,body.driving[data-experiment="combined"] #ordersPanel{top:max(5px,env(safe-area-inset-top));left:max(6px,env(safe-area-inset-left));right:auto}
+ #ordersPanel #order0{font-size:11px;padding:5px 9px;min-height:44px;background:#113830dc;border:1px solid #b6ffba9c}
+ body.driving #groveSignal{top:calc(42px + env(safe-area-inset-top));transform:translate(-50%,0);font-size:11px}
+ body.driving .outpost-label{font-size:9px;background:#15342cc9}
+ .supply-point{padding:3px 5px;font-size:10px}
+ #touch{bottom:max(14px,env(safe-area-inset-bottom));left:max(22px,env(safe-area-inset-left));right:max(28px,env(safe-area-inset-right));z-index:4}
+ #touch #moveStick{--d:clamp(84px,26vh,122px);width:var(--d);height:var(--d);background:radial-gradient(circle,#17504682,#0a352bb5);border-color:#c8ffe388;box-shadow:inset 0 -4px #061c1966,0 3px 8px #06292447}
+ #touch #moveKnob{width:42%;height:42%;background:linear-gradient(145deg,#85efca,#289b8b);border:2px solid #cbffe9;box-shadow:0 3px 0 #105a52,0 5px 10px #0e312baa}
+ #moveStick .stick-title{display:none}
+ #touch .fire-cluster{--gun:clamp(74px,21vh,102px);--rocket:clamp(62px,17vh,84px);width:calc(var(--gun) + var(--rocket) + 12px);height:calc(var(--gun) + 6px)}
+ #touch .fire-cluster :is(#fireButton,#rocketSelect){position:absolute;display:flex;flex-direction:column;justify-content:center;gap:1px;align-items:center;color:white;text-shadow:0 1px 2px #511905;font-size:11px;font-weight:850;letter-spacing:.1px;border-radius:50%;border:2px solid var(--rim);box-shadow:inset 0 -5px #36121c55,inset 0 2px #ffffff3b,0 3px 8px #041f195c;overflow:visible}
+ #touch .fire-cluster #fireButton{width:var(--gun);height:var(--gun);right:0;bottom:6px;--rim:#ffd9a1;background:radial-gradient(circle at 40% 20%,#ffb143f2,#ed5935ed 55%,#b52f23ee)}
+ #touch .fire-cluster #rocketSelect{width:var(--rocket);height:var(--rocket);left:0;top:auto;bottom:0;right:auto;--rim:#c5fff9;background:radial-gradient(circle at 40% 20%,#1eb6cdf2,#1066a5ed 55%,#0b3968ee)}
+ #touch .fire-cluster svg{width:41%;height:41%;filter:drop-shadow(0 2px 1px #091f4066);transform:rotate(32deg);pointer-events:none}
+ #touch :is(#fireLabel,#rocketLabel){font-size:clamp(10px,2.6vh,13px);font-weight:850;pointer-events:none}
+ #touch .pad-knob{display:none;position:absolute;left:50%;top:50%;border-radius:50%;width:37%;height:37%;background:#fffc;box-shadow:0 2px 5px #0312196b;pointer-events:none;border:2px solid white;transform:translate(-50%,-50%);z-index:1}
+ #touch .aiming .pad-knob{display:block}
+ #touch .aiming svg{opacity:.35}
+ #touch .fire-cluster .cooling:not(.aiming){filter:saturate(.6) brightness(.88)}
+ #touch .fire-cluster .cancelled{filter:grayscale(1)}
+ body[data-version="0.1"] #gunMode,body[data-version="0.2"] #gunMode{display:none}
+}
+@media (orientation:landscape) and (max-width:850px){
+ #battleStrip span{display:none}
+ #battleStrip strong{font-size:12px}
+ header .bot-label{font-size:0}
+ header .bot-label::after{content:'Бот';font-size:11px}
+}
+@media (orientation:landscape) and (max-width:690px){
+ #ordersPanel #order0{font-size:10px;padding-inline:4px}
+ #battleStrip>div,#battleStrip time{padding:5px 6px 7px}
+ #battleStrip strong{font-size:11px}
+ #touch{left:max(10px,env(safe-area-inset-left));right:max(13px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom))}
+}
