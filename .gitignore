@@ -9,6 +9,9 @@
 /vendor/*
 !/vendor/three.module.js
 !/vendor/THREE-LICENSE.txt
+!/vendor/peerjs-1.5.5.min.js
+!/vendor/PEERJS-LICENSE.txt
+!/pvp-room.mjs
 !/visual-slice.html
 !/hybrid.html
 !/hybrid.js

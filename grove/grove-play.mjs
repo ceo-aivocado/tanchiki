@@ -26,7 +26,7 @@ function compactScore(){
   if(!short.matches||m.status!=='playing')return false
   const t=Math.floor(m.time)
   set(timer,Math.floor(t/60)+':'+String(t%60).padStart(2,'0'))
-  const p=tanks[0]
+  const p=tanks[m.localTeam??0]
   const info={arc:p.range.toFixed(1)+' м'}
   const label=m.version==='0.3'?info[p.shell]||'':''
   if(timer.dataset.weapon!==label)timer.dataset.weapon=label
@@ -70,7 +70,7 @@ function thumbControls(){
 function interfaceSetup(){
  document.title='Танчики · Солнечная роща'
  const css=document.createElement('link')
- css.rel='stylesheet';css.href=new URL('grove-play.css?v=5',import.meta.url).href
+ css.rel='stylesheet';css.href=new URL('grove-play.css?v=6',import.meta.url).href
  document.head.append(css)
  document.querySelector('header strong').textContent='ТАНЧИКИ'
  $('map').prepend(new Option('Солнечная роща','grove'))
@@ -116,6 +116,7 @@ function interfaceSetup(){
  $('play').textContent='Загружаем карту…'
  return (m,run)=>{
   const finished=m.status==='finished'
+  if($('createRoom'))$('createRoom').hidden=m.status==='paused'
   feedback.hidden=!finished
   rules.hidden=finished
   totals.hidden=!finished
@@ -1004,7 +1005,7 @@ function battleFeedback(scene,camera,views){
     const total=(prior?.total||0)+e.appliedDamage
     Object.assign(item,{x:e.x,z:e.z,until:now+.74,target:e.target,total})
     item.node.textContent='−'+total
-    item.node.style.color=e.target==='0-0'?'#ff9f86':e.attacker?.id==='0-0'?'#fff199':e.team?'#fff9cc':'#ffcab0'
+    item.node.style.color=e.target===String(m.localTeam??0)+'-0'?'#ff9f86':e.attacker?.id===String(m.localTeam??0)+'-0'?'#fff199':e.team?'#fff9cc':'#ffcab0'
    }
    if(!reduced&&['destroy','death','impact','hit'].includes(e.type)){
     const kind=e.type==='destroy'?wallMaterial(m.walls.find(w=>w.id===e.id)):null
@@ -1056,7 +1057,9 @@ function battleFeedback(scene,camera,views){
   })
   particles.instanceMatrix.needsUpdate=true
   if(particles.instanceColor)particles.instanceColor.needsUpdate=true
-  const player=m.units[0],enemy=m.units.find(u=>u.team===1&&u.kind==='tank')
+  const mine=m.localTeam??0
+  const player=m.units.find(u=>u.team===mine&&u.kind==='tank'),enemy=m.units.find(u=>u.team!==mine&&u.kind==='tank')
+  if(barrel.parent!==views.get(enemy.id).turret)views.get(enemy.id).turret.add(barrel)
   const until=enemy.brain?.windingUp?enemy.brain.readyAt-now:enemy.primedUntil>now?enemy.primedUntil-now:Infinity
   const flash=1-(now-(kick.get(enemy.id)??-1))/.135
   const charging=m.bot&&until<=.42&&until>=-.04
@@ -1072,7 +1075,7 @@ function battleFeedback(scene,camera,views){
   pointer.position.set(player.x,1.28,player.z-.12)
  }
  function hud(m,tanks,events,notice){
-  const p=tanks[0],t=m.time
+  const p=tanks[m.localTeam??0],t=m.time
   const mobile=compact(m,tanks,attacked)
   for(const u of tanks){
    const btn=$('ammo'+u.team)
@@ -1080,7 +1083,7 @@ function battleFeedback(scene,camera,views){
    btn.style.setProperty('--progress',Math.max(0,100-100*u.cooldown/delay)+'%')
    $('baseHealth'+u.team).classList.toggle('underFire',t<attacked[u.team])
   }
-  const message=p.hp<=0?'Возвращение через '+Math.max(1,Math.ceil(p.respawn))+' с':t<attacked[0]?'База под ударом':t<attacked[1]?'Атакуем базу соперника':mobile?notice:''
+  const message=p.hp<=0?'Возвращение через '+Math.max(1,Math.ceil(p.respawn))+' с':t<attacked[p.team]?'База под ударом':t<attacked[1-p.team]?'Атакуем базу соперника':mobile?notice:''
   focus.hidden=m.status!=='playing'||!message
   if(focus.textContent!==message)focus.textContent=message
   if(m.map==='grove'&&m.status==='playing'){

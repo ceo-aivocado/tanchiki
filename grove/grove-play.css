@@ -142,3 +142,36 @@ footer{justify-content:center;color:#bcd9ce}
  #battleStrip strong{font-size:11px}
  #touch{left:max(10px,env(safe-area-inset-left));right:max(13px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom))}
 }
+
+/* Invitation and ready check share the game's original overlay. */
+#createRoom,#exitRoom{display:flex;align-items:center;justify-content:center;color:#b7f7e3;text-decoration:none;min-height:44px;border-radius:12px;font-weight:700}
+#createRoom{background:#215447;border:1px solid #71c3a675;margin:0 0 7px}
+#createRoom:hover,#exitRoom:hover{background:#316557}
+.online :is(#experimentSetup,#defenseInfo,#experimentInfo,#matchTotals,#quickKeys,#thumbHint,#skillRow,#help,#reset,#order1,#orderStatus1,#studyStatus,#ammo1,header>label,#overlay details){display:none!important}
+.online:not(.driving) #pause{visibility:hidden}
+.online #overlay .card{width:min(412px,96%);padding:24px}
+.online #overlay #message{display:block!important;font-size:14px;line-height:1.34;color:#d1e7d9}
+#duelDesk{margin:14px 0 4px}
+#seats,#invite{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+#seats span{flex:1;white-space:nowrap;border:1px solid #ffffff18;font-size:13px;font-weight:700;text-align:center;border-radius:12px;padding:12px 0;color:#a1b5ad;background:#071d195e}
+#seats span.online{color:#88ffeb;background:#0d514b}
+#seats span.online+span.online{color:#ffb6ce;background:#632843}
+#seats span.you{border-color:currentColor}
+#invite button{flex:1;min-height:46px;font-size:13px;color:var(--lime);border-color:#77ab89;line-height:1.15}
+#invite button:first-child,#invite button:only-child,#invite button:first-child[hidden]+button{background:var(--lime);font-weight:800;color:#123328}
+#inviteText{width:100%;padding:10px;border-radius:8px;user-select:text;-webkit-user-select:text}
+#copyHint{font-size:12px;color:#c5ff99;text-align:center}
+#copyHint:empty{display:none}
+.online #play{margin-bottom:0}
+.online #play:disabled{opacity:.7}
+.online #exitRoom{color:#b0c9c0;font-size:13px}
+.online[data-team="0"] #battleStrip .aqua,.online[data-team="1"] #battleStrip .ruby{outline:1.5px solid var(--ink)}
+.online[data-team="1"] :is(#ammo0,#order0){color:#ffbad1;border-color:#fb9bba}
+@media(max-height:550px){
+ .online:not(.driving) header{display:none}
+ .online #overlay .card{width:min(390px,94%);padding:14px 20px 6px}
+ .online #overlay #message{font-size:13px}
+ #duelDesk{margin:9px 0 3px}
+ #seats span{padding:8px 0}
+ #seats,#invite{margin-bottom:7px}
+}

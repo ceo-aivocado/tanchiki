@@ -4,6 +4,15 @@ import {BUILD_ID,DEFENSE,PROFILES,ARMOR,MAPS,mapRoad,supplyForecast,parseSeed} f
 import {createRun,recordStep,recordEvent,finishRun,createStore} from './hybrid-session.mjs?v=20261008-t040-1';
 const $=id=>document.getElementById(id),viewport=$('viewport');
 const params=new URLSearchParams(location.search);
+const online=params.get('pvp')==='1';
+let room=null;
+if(online){
+ for(const [k,v] of Object.entries({art:'grove',experiment:'combined',map:'abc-forts-v1',bot:'0',v:'0.3',seed:'20261006'}))params.set(k,v);
+ params.delete('review');
+ document.body.classList.add('online');
+}
+const myTeam=()=>match.localTeam??0;
+const myTank=()=>match.units.find(u=>u.kind==='tank'&&u.team===myTeam());
 const useGrove=(params.get('art')??document.body.dataset.art)==='grove'&&params.get('review')!=='tank';
 let art=null,dirty=true,mouseFire=null;
 const difficulty=['relaxed','normal','veteran'].includes(params.get('difficulty'))?params.get('difficulty'):'normal';
@@ -80,7 +89,7 @@ if(!useGrove&&['localhost','127.0.0.1'].includes(location.hostname))import('./te
  viewport.dataset.tank='tripo';
  if(params.get('review')==='tank'&&match.status==='intro'){
   const {reviewTank}=await import('./tank-review.js');
-  if(match.status==='intro')reviewTank({renderer,scene,view:unitViews.get(match.units[0].id)});
+  if(match.status==='intro')reviewTank({renderer,scene,view:unitViews.get(myTank().id)});
  }
 }).catch(error=>console.warn('Tank preview:',error));
 for(const b of match.bases){
@@ -253,12 +262,12 @@ function animateBaseFX(dt){
  if(endReveal>0&&animate){endReveal=Math.max(0,endReveal-dt);if(endReveal===0)updateCard();}
 }
 function clearInput(){padShot=null;centerPad();mouseFire=null;pendingOrders={};keys.clear();pointers.clear();tapUntil.clear();released.clear();pendingFire=false;fireGesture=stickGesture=stickAim=null;stick.x=stick.z=0;aimPoint=null;$('moveKnob').style.transform='translate(-50%,-50%)';$('fireKnob').style.transform='translate(-50%,-50%)';}
-function pause(){if(match.status==='playing'){setPaused(match,true);if(run){recordEvent(run,{type:'pause',paused:true},match.time);runStore.put(run);}clearInput();updateCard();}else if(match.status==='paused'&&!portrait.matches){setPaused(match,false);if(run)recordEvent(run,{type:'pause',paused:false},match.time);clearInput();updateCard();}}
+function pause(){if(online){room?.pause();return;}if(match.status==='playing'){setPaused(match,true);if(run){recordEvent(run,{type:'pause',paused:true},match.time);runStore.put(run);}clearInput();updateCard();}else if(match.status==='paused'&&!portrait.matches){setPaused(match,false);if(run)recordEvent(run,{type:'pause',paused:false},match.time);clearInput();updateCard();}}
 function clearFeedback(){for(const id of ['fun','clarity','controlRating','feedbackNote'])$(id).value='';}
 // Reopening the address should select the same rules and map, including
 // an ABC map chosen after the game opened in classic mode.
 function updateSetupLink(){
- if(!useGrove||setupError||!window.history?.replaceState)return;
+ if(online||!useGrove||setupError||!window.history?.replaceState)return;
  const link=new URL(location.href);
  for(const [key,value] of Object.entries({v:match.version,experiment:match.experiment,map:match.map,bot:match.bot?1:0,seed:match.cfg.seed,difficulty:match.cfg.difficulty||difficulty})){
   link.searchParams.set(key,String(value));
@@ -274,15 +283,16 @@ function updateCard(help=false){
  $('message').textContent=match.status==='finished'?'Победа определяется только разрушением базы. Запусти новый бой или сравни другую версию.':match.status==='paused'?'Базы, танки, миньоны и снаряды ждут. Продолжи явно, когда будешь готов.':match.map==='maze'?'Пробирайся к базе через лабиринт. Малые танки патрулируют, выбирают повороты и постепенно наступают. Кирпичи можно разбить, открыв короткий путь.':'Два маршрута, два автоматических помощника и один танк у каждого игрока. Миньонов нельзя игнорировать: они сносят базу.';
  $('play').textContent=match.status==='finished'?'Повторить этот вариант':match.status==='paused'?'Продолжить':'Начать бой';$('pause').textContent=match.status==='paused'?'▶':'Ⅱ';
  art?.card(match,run);
+ room?.paint();
 }
 $('version').innerHTML=VERSIONS.map(v=>`<option value="${v}">${v}</option>`).join('');$('version').value=match.version;$('map').value=match.map;$('bot').checked=match.bot;$('experiment').value=requestedExperiment;$('seed').value=String(initialSeed);
-$('version').addEventListener('change',()=>reset('variant_change'));$('map').addEventListener('change',()=>{reset('variant_change');if(!useGrove&&match.experiment==='combined'&&window.history?.replaceState){const link=new URL(window.location.href);link.searchParams.set('map',match.map);window.history.replaceState(null,'',link);}});$('experiment').addEventListener('change',()=>reset('variant_change'));$('seed').addEventListener('change',()=>reset('variant_change'));$('use03').addEventListener('click',()=>{$('version').value='0.3';reset('variant_change');});$('bot').addEventListener('change',()=>{if(match.experiment!=='legacy'){reset('mode_change');return;}match.bot=$('bot').checked;updateSetupLink();for(const code of Object.values(maps[1])){keys.delete(code);released.delete(code);tapUntil.delete(code);}updateCard();});$('reset').addEventListener('click',reset);$('pause').addEventListener('click',pause);
+$('version').addEventListener('change',()=>reset('variant_change'));$('map').addEventListener('change',()=>{reset('variant_change');if(!useGrove&&match.experiment==='combined'&&window.history?.replaceState){const link=new URL(window.location.href);link.searchParams.set('map',match.map);window.history.replaceState(null,'',link);}});$('experiment').addEventListener('change',()=>reset('variant_change'));$('seed').addEventListener('change',()=>reset('variant_change'));$('use03').addEventListener('click',()=>{$('version').value='0.3';reset('variant_change');});$('bot').addEventListener('change',()=>{if(match.experiment!=='legacy'){reset('mode_change');return;}match.bot=$('bot').checked;updateSetupLink();for(const code of Object.values(maps[1])){keys.delete(code);released.delete(code);tapUntil.delete(code);}updateCard();});$('reset').addEventListener('click',()=>{if(!online)reset()});$('pause').addEventListener('click',pause);
 $('help').addEventListener('click',()=>{if(match.status==='playing')pause();else updateCard(true);});
-$('play').addEventListener('click',()=>{if(portrait.matches||setupError)return;if(match.status==='finished'){if(run){run.selectedReplay=match.experiment;runStore.put(run);}reset();}if(match.status==='intro'){clearFeedback();start(match);run=createRun(match,{inputType:'keyboard',screen:{width:window.innerWidth||viewport.clientWidth,height:window.innerHeight||viewport.clientHeight}});lastSavedSecond=-1;recordEvent(run,{type:'start'},match.time);for(const u of match.units)recordEvent(run,{type:'spawn',id:u.id,team:u.team,kind:u.kind},0);runStore.put(run);}else if(match.status==='paused'){setPaused(match,false);recordEvent(run,{type:'pause',paused:false},match.time);}clearInput();if(!soundChosen){soundChosen=true;muted=false;$('sound').setAttribute('aria-pressed','true');$('sound').setAttribute('aria-label','Выключить звук');}beep('fire');updateCard();viewport.focus();});
+$('play').addEventListener('click',()=>{if(online||portrait.matches||setupError)return;if(match.status==='finished'){if(run){run.selectedReplay=match.experiment;runStore.put(run);}reset();}if(match.status==='intro'){clearFeedback();start(match);run=createRun(match,{inputType:'keyboard',screen:{width:window.innerWidth||viewport.clientWidth,height:window.innerHeight||viewport.clientHeight}});lastSavedSecond=-1;recordEvent(run,{type:'start'},match.time);for(const u of match.units)recordEvent(run,{type:'spawn',id:u.id,team:u.team,kind:u.kind},0);runStore.put(run);}else if(match.status==='paused'){setPaused(match,false);recordEvent(run,{type:'pause',paused:false},match.time);}clearInput();if(!soundChosen){soundChosen=true;muted=false;$('sound').setAttribute('aria-pressed','true');$('sound').setAttribute('aria-label','Выключить звук');}beep('fire');updateCard();viewport.focus();});
 $('sound').addEventListener('click',()=>{soundChosen=true;muted=!muted;$('sound').setAttribute('aria-pressed',String(!muted));$('sound').setAttribute('aria-label',muted?'Включить звук':'Выключить звук');beep('fire');});
 const maps=[{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',fire:'Space',aimLeft:'KeyQ',aimRight:'KeyE',far:'KeyR',near:'KeyF'},{up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',fire:'Enter',aimLeft:'Comma',aimRight:'Period',far:'ShiftRight',near:'Slash'}];
 const managed=new Set([...maps.flatMap(m=>Object.values(m)),'KeyT','Backslash','KeyG','Minus','KeyX','Numpad0','Escape']);
-function toggle(team,what){if(team===1&&match.bot)return;const u=match.units.find(u=>u.team===team&&u.kind==='tank');if(what==='arc')u.high=!u.high;else{const options=availableWeapons(u);u.shell=options[(options.indexOf(u.shell)+1)%options.length];}}
+function toggle(team,what){if(online)team=myTeam();if(team===1&&match.bot)return;const u=match.units.find(u=>u.team===team&&u.kind==='tank');if(what==='arc')u.high=!u.high;else{const options=availableWeapons(u);u.shell=options[(options.indexOf(u.shell)+1)%options.length];}}
 document.addEventListener('keydown',e=>{
  if(!managed.has(e.code)||e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement)return;
  if(e.target instanceof HTMLButtonElement&&match.status!=='playing'&&['Space','Enter'].includes(e.code))return;
@@ -343,17 +353,17 @@ function padWeapon(pad,u){
  return u.ammo.rapid>0?'rapid':'direct';
 }
 function prepareShot(pad){
- const u=match.units[0];
+ const u=myTank();
  if(match.version==='0.3'){u.shell=padWeapon(pad,u);u.high=true;}
 }
 for(const pad of [fireButton,rocketPad]){
  pad.addEventListener('pointerdown',e=>{
   if(pad===rocketPad&&!twin())return;
   e.preventDefault();
-  if(!validGesture(e)||fireGesture||match.units[0].hp<=0)return;
+  if(!validGesture(e)||fireGesture||myTank().hp<=0)return;
   const touch=twin();
   if(touch){prepareShot(pad);aimPoint=null;}
-  fireGesture={id:e.pointerId,x:e.clientX,y:e.clientY,pad,twin:touch,weapon:match.units[0].shell,knob:touch?pad.querySelector('.pad-knob,#fireKnob'):$('fireKnob'),
+  fireGesture={id:e.pointerId,x:e.clientX,y:e.clientY,pad,twin:touch,weapon:myTank().shell,knob:touch?pad.querySelector('.pad-knob,#fireKnob'):$('fireKnob'),
    started:performance.now(),repeat:touch&&pad===fireButton&&$('gunStyle')?.value==='hold'};
   if(touch)pad.classList.add('aiming');
   pad.setPointerCapture(e.pointerId);
@@ -363,7 +373,7 @@ for(const pad of [fireButton,rocketPad]){
   const g=fireGesture;
   if(g?.id!==e.pointerId)return;
   e.preventDefault();aimJoystick(e);fireGesture=null;centerPad();
-  if(!g.cancel&&!g.repeating&&match.status==='playing'&&!portrait.matches&&match.units[0].hp>0){
+  if(!g.cancel&&!g.repeating&&match.status==='playing'&&!portrait.matches&&myTank().hp>0){
    if(g.twin)padShot=g.weapon;
    pendingFire=true;
   }
@@ -374,8 +384,8 @@ for(const pad of [fireButton,rocketPad]){
 }
 for(const event of ['selectstart','contextmenu','dragstart'])document.addEventListener(event,e=>{if(e.target.closest?.('main,#rotate')&&!e.target.closest?.('textarea,input'))e.preventDefault();});
 $('arc').addEventListener('click',()=>{if(match.status==='playing')toggle(0,'arc');});
-$('shell').addEventListener('click',()=>{if(match.status!=='playing')return;const u=match.units[0];u.shell=u.shell==='direct'&&u.ammo.rapid>0?'rapid':'direct';fireGesture=null;pendingFire=false;$('fireKnob').style.transform='translate(-50%,-50%)';});
-$('rocketSelect').addEventListener('click',()=>{if(twin()||match.status!=='playing')return;const u=match.units[0];u.shell=u.shell==='arc'&&u.ammo.rocket>0?'rocket':'arc';fireGesture=null;pendingFire=false;$('fireKnob').style.transform='translate(-50%,-50%)';});
+$('shell').addEventListener('click',()=>{if(match.status!=='playing')return;const u=myTank();u.shell=u.shell==='direct'&&u.ammo.rapid>0?'rapid':'direct';fireGesture=null;pendingFire=false;$('fireKnob').style.transform='translate(-50%,-50%)';});
+$('rocketSelect').addEventListener('click',()=>{if(twin()||match.status!=='playing')return;const u=myTank();u.shell=u.shell==='arc'&&u.ammo.rocket>0?'rocket':'arc';fireGesture=null;pendingFire=false;$('fireKnob').style.transform='translate(-50%,-50%)';});
 for(const team of [0,1])$('ammo'+team).addEventListener('click',()=>{if(match.status==='playing')toggle(team,'shell');});
 window.addEventListener('blur',()=>{clearInput();if(match.status==='playing')pause();});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInput();if(match.status==='playing')pause();}});
 portrait.addEventListener('change',()=>{if(portrait.matches){clearInput();if(match.status==='playing')pause();}});
@@ -386,7 +396,7 @@ function aimAt(e){
  if(useGrove&&(e.pointerType!=='mouse'||(twin()&&matchMedia('(pointer:coarse)').matches))){
   // A touch gives a bearing once. Driving past a tapped spot never turns the gun.
   aimPoint=null;
-  const p=match.units[0],dx=hit.x-p.x,dz=hit.z-p.z;
+  const p=myTank(),dx=hit.x-p.x,dz=hit.z-p.z;
   if(Math.hypot(dx,dz)>.1)stickAim={aim:Math.atan2(dx,dz),range:Math.hypot(dx,dz)};
  }else aimPoint={x:hit.x,z:hit.z};
 }
@@ -396,9 +406,9 @@ if(useGrove)for(const event of ['pointerup','pointercancel','lostpointercapture'
  renderer.domElement.addEventListener(event,e=>{if(e.pointerId===mouseFire){mouseFire=null;if(event==='pointercancel')pendingFire=false;}});
 }
 renderer.domElement.addEventListener('pointermove',e=>{if(match.status==='playing'&&(e.buttons||e.pointerType==='mouse')&&match.version!=='0.1')aimAt(e);});
-function inputs(){for(const code of released)if(performance.now()>=(tapUntil.get(code)||0)){keys.delete(code);released.delete(code);tapUntil.delete(code);}const result=Object.fromEntries(maps.map((map,team)=>{
+function inputs(){for(const code of released)if(performance.now()>=(tapUntil.get(code)||0)){keys.delete(code);released.delete(code);tapUntil.delete(code);}const result=Object.fromEntries((online?maps.slice(0,1):maps).map((map,team)=>{
  const active=a=>keys.has(map[a]);
- const u=match.units.find(u=>u.team===team&&u.kind==='tank');
+ const u=online?myTank():match.units.find(u=>u.team===team&&u.kind==='tank');
  if(team===0&&fireGesture?.twin&&u.hp<=0){fireGesture=null;centerPad();}
  const repeating=team===0&&fireGesture?.repeat&&!fireGesture.cancel&&performance.now()-fireGesture.started>=220;
  if(repeating){fireGesture.repeating=true;prepareShot(fireButton);}
@@ -460,23 +470,23 @@ function visual(dt,events=[]){
   }
 
  }
- for(const e of events){if(e.type==='baseShieldDisabled'){notice=(e.team===0?'Наша':'Вражеская')+' база открыта';noticeUntil=match.time+4;}if(e.type==='baseBlocked'){baseViews[e.team].shield.material.opacity=.4;}if(e.type==='baseDestroyed'){const f=baseViews[e.team].fx;if(f.age<0){f.age=0;f.root.visible=true;f.ruins.visible=true;endReveal=2.6;beep('baseDestroyed');updateCard();}}if(e.type==='supply_collect'&&e.unitId==='0-0'){notice=e.resourceType==='repair'?`Ремонт +${e.healthEffect}♥`:`Запас +${e.ammoEffect} ракет`;noticeUntil=match.time+4;}if(!['supply','combined'].includes(match.experiment)&&e.type==='collect'&&e.id==='0-0'){notice={rocket:'Найдено: 3 ракеты',rapid:'Найдено: 12 скорострельных',repair:'Ремонт +2♥'}[e.loot];noticeUntil=match.time+4;}if(['fire','towerFire','hit','impact','death','destroy','outpostDestroyed','baseBlocked','collect','shield_absorb','shield_recharge'].includes(e.type)){
+ for(const e of events){if(e.type==='baseShieldDisabled'){notice=(e.team===myTeam()?'Наша':'Вражеская')+' база открыта';noticeUntil=match.time+4;}if(e.type==='baseBlocked'){baseViews[e.team].shield.material.opacity=.4;}if(e.type==='baseDestroyed'){const f=baseViews[e.team].fx;if(f.age<0){f.age=0;f.root.visible=true;f.ruins.visible=true;endReveal=2.6;beep('baseDestroyed');updateCard();}}if(e.type==='supply_collect'&&e.unitId===myTank().id){notice=e.resourceType==='repair'?`Ремонт +${e.healthEffect}♥`:`Запас +${e.ammoEffect} ракет`;noticeUntil=match.time+4;}if(!['supply','combined'].includes(match.experiment)&&e.type==='collect'&&e.id===myTank().id){notice={rocket:'Найдено: 3 ракеты',rapid:'Найдено: 12 скорострельных',repair:'Ремонт +2♥'}[e.loot];noticeUntil=match.time+4;}if(['fire','towerFire','hit','impact','death','destroy','outpostDestroyed','baseBlocked','collect','shield_absorb','shield_recharge'].includes(e.type)){
  if(art&&['hit','impact','death','destroy','outpostDestroyed'].includes(e.type)){beep(e.type);continue;}
  const fx=new THREE.Mesh(rockGeo,fxMat);fx.position.set(e.x,.2,e.z);fx.scale.setScalar(e.type==='fire'?.18:.32);art?.burst(fx);scene.add(fx);flashes.push({mesh:fx,life:.2});beep(e.type==='fire'&&e.weapon==='arc'?'launch':e.type);if(e.type==='impact'&&e.r){fx.scale.setScalar(.4);flashes.at(-1).life=.35;const wave=new THREE.Mesh(ringGeo,fxMat);wave.rotation.x=-Math.PI/2;wave.position.set(e.x,.04,e.z);wave.scale.setScalar(.25);scene.add(wave);flashes.push({mesh:wave,life:.35});}}}
  if(match.status==='playing'||match.status==='finished')for(let i=flashes.length-1;i>=0;i--){const f=flashes[i];f.life-=dt;f.mesh.scale.multiplyScalar(1+dt*4);if(f.life<=0){scene.remove(f.mesh);flashes.splice(i,1);}}
  animateRocketTrail(dt);animateBaseFX(dt);
  const tanks=[0,1].map(team=>match.units.find(u=>u.team===team&&u.kind==='tank'));
- updateSight(tanks[0]);
+ updateSight(tanks[myTeam()]);
  const describe=(team)=>{const u=tanks[team],mins=match.units.filter(v=>v.team===team&&v.kind==='minion'&&v.hp>0).length;return `БАЗА ${match.bases[team].hp}/${match.cfg.baseHP} · ТАНК ${u.hp>0?u.hp+'♥':Math.max(0,u.respawn).toFixed(1)+'с'} · МИНЬОНЫ ${mins}/${match.cfg.minions}${match.outposts?'\n'+(match.bases[team].protected?'Защита: 2 ДОТа':'База открыта · '+match.outposts.filter(t=>t.team===team&&t.hp>0).length+' ДОТ'):''}${u.armor?'\nБРОНЯ '+u.armor.charges+'/2'+(u.armor.charges<2?' · '+Math.max(0,ARMOR.rechargeSeconds-(match.time-u.armor.lastHit)).toFixed(1)+'с / '+Math.max(0,ARMOR.rechargeDistance-u.armor.moved).toFixed(1)+'м':''):''}`;};
  $('blueScore').textContent=describe(0);$('pinkScore').textContent=describe(1);
  $('status').textContent=match.status==='playing'?`v${match.version} · ${Math.floor(match.time)}с`:match.status==='finished'?'БАЗА РАЗРУШЕНА':'ЛОКАЛЬНЫЙ БОЙ';
- $('rules').textContent=`v${match.version} · ${match.experiment!=='legacy'?PROFILES[match.experiment].label+' · '+(MAPS[match.map]?.label||'Два пути'):match.map==='grove'?'Солнечная роща':match.map==='maze'?'Лабиринт':'Полосы'} · ${match.bot?'Бирюзовый vs AI':'Два человека / одна клавиатура'}`;
+ $('rules').textContent=`v${match.version} · ${match.experiment!=='legacy'?PROFILES[match.experiment].label+' · '+(MAPS[match.map]?.label||'Два пути'):match.map==='grove'?'Солнечная роща':match.map==='maze'?'Лабиринт':'Полосы'} · ${online?(myTeam()?'Ты за Рубин':'Ты за Бирюзу'):match.bot?'Бирюзовый vs AI':'Два человека / одна клавиатура'}`;
  if(!twin()){
-  $('arc').textContent=tanks[0].high?'ВЫСОКАЯ':'НИЗКАЯ';
+  $('arc').textContent=tanks[myTeam()].high?'ВЫСОКАЯ':'НИЗКАЯ';
  }
  const weaponName=u=>({arc:'РАКЕТНАЯ ДУГА',direct:'ПРЯМОЙ',rocket:`ПРЯМАЯ РАКЕТА ×${u.ammo.rocket}`,rapid:`СКОРОСТР. ×${u.ammo.rapid}`}[u.shell]);
  if(twin()&&$('rocketLabel')){
-  const p=tanks[0];
+  const p=tanks[myTeam()];
   for(const [pad,name,label] of [[fireButton,'Пушка','fireLabel'],[rocketPad,'Ракета','rocketLabel']]){
    const g=fireGesture?.pad===pad?fireGesture:null;
    const extra=pad===rocketPad?p.ammo.rocket:p.ammo.rapid;
@@ -486,23 +496,27 @@ function visual(dt,events=[]){
    pad.removeAttribute('aria-pressed');
   }
  }else{
-  $('shell').textContent=tanks[0].shell==='rapid'?'СКОРОСТР.':'СНАРЯД';$('shell').setAttribute('aria-pressed',String(['direct','rapid'].includes(tanks[0].shell)));$('rocketSelect').setAttribute('aria-pressed',String(['arc','rocket'].includes(tanks[0].shell)));
+  $('shell').textContent=tanks[myTeam()].shell==='rapid'?'СКОРОСТР.':'СНАРЯД';$('shell').setAttribute('aria-pressed',String(['direct','rapid'].includes(tanks[myTeam()].shell)));$('rocketSelect').setAttribute('aria-pressed',String(['arc','rocket'].includes(tanks[myTeam()].shell)));
   // Keep the icon and draggable knob when a wide viewport becomes narrow.
-  ($('rocketLabel')||rocketPad).textContent=tanks[0].shell==='rocket'?`РАКЕТА ×${tanks[0].ammo.rocket}`:'РАКЕТА';$('fireLabel').textContent=fireGesture?'ОТПУСТИ':tanks[0].cooldown>0?tanks[0].cooldown.toFixed(1)+'с':'ОГОНЬ';$('arc').disabled=tanks[0].shell!=='arc';
+  ($('rocketLabel')||rocketPad).textContent=tanks[myTeam()].shell==='rocket'?`РАКЕТА ×${tanks[myTeam()].ammo.rocket}`:'РАКЕТА';$('fireLabel').textContent=fireGesture?'ОТПУСТИ':tanks[myTeam()].cooldown>0?tanks[myTeam()].cooldown.toFixed(1)+'с':'ОГОНЬ';$('arc').disabled=tanks[myTeam()].shell!=='arc';
  }
- $('ammo1').hidden=match.bot;
+ $('ammo1').hidden=match.bot||online;
  for(const team of [0,1])$('ammo'+team).textContent=`${team+1}: ${weaponName(tanks[team])}`;
- $('status').textContent+=match.version==='0.3'&&match.status==='playing'?` · ${tanks[0].shell==='arc'?(tanks[0].high?'ВЫСОКАЯ':'НИЗКАЯ')+' '+tanks[0].range.toFixed(1)+'м':weaponName(tanks[0])}`:'';
+ $('status').textContent+=match.version==='0.3'&&match.status==='playing'?` · ${tanks[myTeam()].shell==='arc'?(tanks[myTeam()].high?'ВЫСОКАЯ':'НИЗКАЯ')+' '+tanks[myTeam()].range.toFixed(1)+'м':weaponName(tanks[myTeam()])}`:'';
  if(!useGrove&&match.bot&&match.status==='playing'&&match.map!=='grove')$('status').textContent+=` · AI: ${tanks[1].intent==='defend'?'ЗАЩИТА':'АТАКА'}`;
  if(notice&&match.time<noticeUntil)$('status').textContent+=` · ${notice}`;
  $('hint').textContent=match.version==='0.1'?'WASD / Пробел · Стрелки / Enter · Esc — пауза':`Q/E · ,/. башни | v${match.version}${match.version==='0.3'?' · R/F и / Shift дальность · T/\\ дуга · G/− снаряд':''} · касание поля: прицел`;
  updateStudyHUD(tanks);
  if(art)art.hud(match,tanks,events,match.time<noticeUntil?notice:'');
+ if(online){
+  $('ammo0').textContent=weaponName(tanks[myTeam()]);
+  $('order0').setAttribute('aria-label',myTeam()?'Маршрут Рубина':'Маршрут Бирюзы');
+ }
  $('stats').textContent=`${renderer.info.render.calls} calls · ${renderer.info.render.triangles} triangles`;
  viewport.dataset.snapshot=JSON.stringify({version:match.version,experiment:match.experiment,teamOrders:match.teamOrders,map:match.map,status:match.status,time:match.time,winner:match.winner,bases:match.bases.map(b=>b.hp),baseShields:match.bases.map(b=>!!b.protected),outposts:match.outposts,units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,ammo:u.ammo,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries});
 }
 function finalize(reason){if(run&&!run.finishReason){finishRun(run,match,reason);runStore.put(run);}}
-function queueOrder(team){if(!['orders','combined'].includes(match.experiment)||match.status!=='playing'||(match.bot&&team===1))return;const choices=['split','up','down'],current=pendingOrders[team]||match.teamOrders[team];pendingOrders[team]=choices[(choices.indexOf(current)+1)%3];if(fireGesture){fireGesture=null;centerPad();} }
+function queueOrder(team){if(online)team=0;if(!['orders','combined'].includes(match.experiment)||match.status!=='playing'||(match.bot&&team===1))return;const choices=['split','up','down'],current=pendingOrders[team]||match.teamOrders[online?myTeam():team];pendingOrders[team]=choices[(choices.indexOf(current)+1)%3];if(fireGesture){fireGesture=null;centerPad();} }
 $('order0').addEventListener('pointerdown',()=>queueOrder(0));$('order1').addEventListener('pointerdown',()=>queueOrder(1));
 // Keep the pickup countdown off a passing turret or the player's sight.
 // Reserve a small margin for the muzzle flare even at phone scale.
@@ -532,11 +546,37 @@ function updateStudyHUD(tanks){
   label.dataset.active=String(p.active||p.warning);
   label.style.opacity=art&&supplyOverlap(baseScreen.x,baseScreen.y,h/(camera.top*2))?'0':'';
  }
- $('supplyStatus').hidden=!['supply','combined'].includes(match.experiment)||match.status!=='playing';$('supplyStatus').textContent=supplies.map(p=>`${p.type==='repair'?'↑ Ремонт +2♥':'↓ Ракеты +3'}: ${p.active?'исчезнет':p.warning?'скоро':'через'} ${Math.ceil(p.seconds)}с`).join(' · ');const study=match.experiment!=='legacy',names={split:'поровну',up:'верх',down:'низ'};$('ordersPanel').hidden=!['orders','combined'].includes(match.experiment)||match.status!=='playing';$('order1').hidden=match.bot;$('orderStatus1').hidden=false;if(study){for(const team of [0,1])$('order'+team).textContent=`Маршрут: ${names[match.teamOrders[team]]}`;$('orderStatus1').textContent=`${match.bot?'AI':'Розовый'}: ${names[match.teamOrders[1]]}`;} $('studyStatus').hidden=!study||match.status!=='playing';if(study)$('studyStatus').textContent=[0,1].map(team=>{const mins=match.units.filter(u=>u.team===team&&u.kind==='minion');const paths=mins.map(u=>u.hp>0?(u.assignedLane==='up'?'↑':u.assignedLane==='down'?'↓':'↔'):`${Math.max(0,u.respawn).toFixed(1)}с`).join(' ');const threatened=match.units.some(u=>u.team!==team&&u.hp>0&&u.x*(team===0?1:-1)<0);return `${team===0?'Бирюз.':'Роз.'}: ${paths}${threatened?' · БАЗА ПОД УГРОЗОЙ':''}`;}).join(' | ');}
+ $('supplyStatus').hidden=!['supply','combined'].includes(match.experiment)||match.status!=='playing';$('supplyStatus').textContent=supplies.map(p=>`${p.type==='repair'?'↑ Ремонт +2♥':'↓ Ракеты +3'}: ${p.active?'исчезнет':p.warning?'скоро':'через'} ${Math.ceil(p.seconds)}с`).join(' · ');const study=match.experiment!=='legacy',names={split:'поровну',up:'верх',down:'низ'};$('ordersPanel').hidden=!['orders','combined'].includes(match.experiment)||match.status!=='playing';$('order1').hidden=match.bot||online;$('orderStatus1').hidden=online;if(study){for(const team of [0,1])$('order'+team).textContent=`Маршрут: ${names[match.teamOrders[online?myTeam():team]]}`;$('orderStatus1').textContent=`${match.bot?'AI':'Розовый'}: ${names[match.teamOrders[1]]}`;} $('studyStatus').hidden=!study||match.status!=='playing';if(study)$('studyStatus').textContent=[0,1].map(team=>{const mins=match.units.filter(u=>u.team===team&&u.kind==='minion');const paths=mins.map(u=>u.hp>0?(u.assignedLane==='up'?'↑':u.assignedLane==='down'?'↓':'↔'):`${Math.max(0,u.respawn).toFixed(1)}с`).join(' ');const threatened=match.units.some(u=>u.team!==team&&u.hp>0&&u.x*(team===0?1:-1)<0);return `${team===0?'Бирюз.':'Роз.'}: ${paths}${threatened?' · БАЗА ПОД УГРОЗОЙ':''}`;}).join(' | ');}
 $('compare').textContent='L0 — исходные «Два пути»';$('compare').addEventListener('click',()=>{if(run){run.selectedReplay='control';runStore.put(run);}$('experiment').value='control';reset('variant_change');});
 for(const id of ['fun','clarity','controlRating','feedbackNote'])$(id).addEventListener('change',()=>{if(!run)return;const rating=id=>{const n=Number($(id).value);return n>=1&&n<=7&&Number.isInteger(n)?n:null;};run.feedback={fun:rating('fun'),clarity:rating('clarity'),control:rating('controlRating'),note:$('feedbackNote').value.slice(0,500)};runStore.put(run);});
 $('exportRuns').addEventListener('click',()=>{if(run)runStore.put(run);$('exportPreview').hidden=false;$('exportPreview').value=runStore.export();const blob=new Blob([runStore.export()],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='tanchiki-results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);});$('clearRuns').addEventListener('click',()=>{runStore.clear();updateCard();});
 window.addEventListener('pagehide',()=>{if(run)runStore.put(run);});
+async function connectRoom(){
+ $('play').disabled=true;
+ $('title').textContent='Подключение…';$('message').textContent='';$('play').textContent='Соединяемся…';
+ try{
+  const {openRoom}=await import('./pvp-room.mjs?v=1');
+  room=await openRoom({
+   game:()=>match,portrait:()=>portrait.matches,
+   unlock(){
+    if(!soundChosen){soundChosen=true;muted=false;$('sound').setAttribute('aria-pressed','true');$('sound').setAttribute('aria-label','Выключить звук');}
+    beep('fire');
+   },
+   setStatus(status){
+    clearInput();accumulator=0;last=performance.now();match.status=status;
+    updateCard();if(status==='playing')viewport.focus();
+   },
+   restart(){reset('rematch');},
+   finish(events){clearInput();visual(0,events);updateCard();}
+  });
+  room.paint();
+ }catch(e){
+  console.error(e);$('title').textContent='Комната недоступна';
+  $('message').textContent='Обнови страницу или открой ссылку в Safari или Chrome.';
+  $('play').textContent='Обновить';$('play').disabled=false;
+  $('play').onclick=()=>location.reload();
+ }
+}
 function begin(){
  if(art)smokeTrail.material.opacity=.23;
  updateCard();resize();visual(0);last=performance.now();
@@ -546,11 +586,17 @@ if(useGrove){
  document.querySelector('main').inert=true;
  $('play').disabled=true;
  $('title').textContent='Загружаем карту…';
- import('./grove/grove-play.mjs?v=13')
+ import('./grove/grove-play.mjs?v=14')
  .then(module=>module.mount({scene,scenery,renderer,sun,match,unitViews,baseViews,mapRoad,camera,outpostViews}))
  .then(result=>{
   art=result;viewport.dataset.tank='grove';$('difficulty').value=match.cfg.difficulty||difficulty;$('difficulty').addEventListener('change',()=>reset('variant_change'));$('map').value=match.map;
   begin();document.querySelector('main').inert=false;
+  if(online)connectRoom();
+  else{
+   const invite=document.createElement('a');
+   invite.href='?pvp=1';invite.id='createRoom';invite.textContent='Играть с другом · 1 × 1';
+   $('play').after(invite);
+  }
  }).catch(error=>{
   console.error(error);$('title').textContent='Карта не загрузилась';
   $('message').textContent='Обнови страницу. Если ошибка повторится, открой обычную тестовую версию.';
@@ -563,8 +609,16 @@ function frame(now){
  dirty=false;
  if(portrait.matches&&match.status==='playing')pause();
  if(match.status==='playing'){
-  accumulator+=dt;
-  while(accumulator>=1/60&&match.status==='playing'){step(match,1/60,inputs());recordStep(run,match);events.push(...match.events);accumulator-=1/60;}
+  if(room?.guest)events=room.guestFrame(now,inputs()[0]);
+  else{
+   accumulator+=dt;
+   while(accumulator>=1/60&&match.status==='playing'){
+    const local=inputs();
+    step(match,1/60,room?room.hostControls(local[0]):local);
+    recordStep(run,match);events.push(...match.events);accumulator-=1/60;
+   }
+   room?.publish(now,events);
+  }
   if(match.status==='finished'){finalize(match.winner===null?'draw':'base_destroyed');clearInput();updateCard();}else if(run&&Math.floor(match.time)!==lastSavedSecond){lastSavedSecond=Math.floor(match.time);runStore.put(run);}
  }else accumulator=0;
  visual(dt,events);renderer.render(scene,camera);requestAnimationFrame(frame);
