@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-import {createMatch,start,setPaused,step,trajectory,projectilePose,VERSIONS,availableWeapons} from './hybrid-state.mjs?v=grove-12';
+import {createMatch,handlingLimits,applyHandling,start,setPaused,step,trajectory,projectilePose,VERSIONS,availableWeapons} from './hybrid-state.mjs?v=grove-13';
 import {BUILD_ID,DEFENSE,PROFILES,ARMOR,MAPS,mapRoad,supplyForecast,parseSeed} from './hybrid-experiments.mjs?v=20261008-t040-1';
 import {createRun,recordStep,recordEvent,finishRun,createStore} from './hybrid-session.mjs?v=20261008-t040-1';
 const $=id=>document.getElementById(id),viewport=$('viewport');
@@ -25,6 +25,10 @@ const initialVersion=VERSIONS.includes(params.get('v'))?params.get('v'):VERSIONS
 let run=null,pendingOrders={},lastSavedSecond=-1;
 const runStore=createStore({getItem(key){return window.localStorage.getItem(key);},setItem(key,val){window.localStorage.setItem(key,val);}});
 let match=createMatch({version:VERSIONS.includes(params.get('v'))?params.get('v'):VERSIONS.at(-1),bot:params.get('bot')!=='0',map:requestedExperiment==='combined'?params.get('map'):classicMap(params.get('map')),experiment:initialVersion==='0.3'?requestedExperiment:'legacy',config:{seed:initialSeed,...(useGrove?{adaptiveGuard:true,difficulty}:{})}});
+const handlingKey='tanchiki-handling-v1';
+let savedHandling;
+try{savedHandling=JSON.parse(localStorage.getItem(handlingKey));}catch{}
+let handling=applyHandling(match,savedHandling);
 let keys=new Set(),pointers=new Map(),tapUntil=new Map(),released=new Set(),pendingFire=false,fireGesture=null,stickGesture=null,stick={x:0,z:0},stickAim=null,aimPoint=null,accumulator=0,last=performance.now(),muted=true,soundChosen=false,audio,notice='',noticeUntil=0,endReveal=0;
 let quarterTurn=0;
 const portrait=matchMedia('(orientation:portrait) and (max-width:900px), (orientation:portrait) and (pointer:coarse)');
@@ -275,7 +279,7 @@ function updateSetupLink(){
  }
  if(link.href!==location.href)window.history.replaceState(window.history.state,'',link);
 }
-function reset(reason='reset'){if(typeof reason!=='string')reason='reset';finalize(reason);clearFeedback();clearInput();for(const f of flashes)scene.remove(f.mesh);flashes.length=0;notice='';noticeUntil=0;endReveal=0;for(const p of trailPuffs)p.life=0;smokeTrail.count=0;trailCursor=0;for(const v of baseViews){v.fx.age=-1;v.fx.root.visible=false;v.fx.ruins.visible=false;v.fx.light.intensity=0;}let experiment=$('experiment').value||'legacy',seed=20261006;setupError='';try{seed=parseSeed($('seed').value);}catch(e){setupError=e.message;}if(experiment!=='legacy'&&$('version').value!=='0.3')setupError='Этот вариант работает в версии 0.3. Нажми «Перейти на 0.3».';match=createMatch({version:$('version').value,bot:$('bot').checked,map:experiment==='combined'?$('map').value:classicMap($('map').value),experiment:$('version').value==='0.3'?experiment:'legacy',config:{seed,...(useGrove?{adaptiveGuard:true,difficulty:$('difficulty')?.value||difficulty}:{})}});run=null;accumulator=0;updateCard();updateSetupLink();}
+function reset(reason='reset'){if(typeof reason!=='string')reason='reset';finalize(reason);clearFeedback();clearInput();for(const f of flashes)scene.remove(f.mesh);flashes.length=0;notice='';noticeUntil=0;endReveal=0;for(const p of trailPuffs)p.life=0;smokeTrail.count=0;trailCursor=0;for(const v of baseViews){v.fx.age=-1;v.fx.root.visible=false;v.fx.ruins.visible=false;v.fx.light.intensity=0;}let experiment=$('experiment').value||'legacy',seed=20261006;setupError='';try{seed=parseSeed($('seed').value);}catch(e){setupError=e.message;}if(experiment!=='legacy'&&$('version').value!=='0.3')setupError='Этот вариант работает в версии 0.3. Нажми «Перейти на 0.3».';match=createMatch({version:$('version').value,bot:$('bot').checked,map:experiment==='combined'?$('map').value:classicMap($('map').value),experiment:$('version').value==='0.3'?experiment:'legacy',config:{seed,...(useGrove?{adaptiveGuard:true,difficulty:$('difficulty')?.value||difficulty}:{})}});applyHandling(match,handling);run=null;accumulator=0;updateCard();updateSetupLink();}
 function updateCard(help=false){
  dirty=true;
  const overlay=(match.status!=='playing'&&!(match.status==='finished'&&endReveal>0))||help;$('overlay').hidden=!overlay;document.body.dataset.overlay=String(overlay);document.body.dataset.version=match.version;document.body.dataset.experiment=match.experiment;$('map').disabled=match.version!=='0.3'||!['legacy','combined'].includes(match.experiment);for(const option of $('map').options||[])option.disabled=match.experiment==='combined'?!MAPS[option.value]:match.experiment==='legacy'?!!MAPS[option.value]:option.value!=='study-lanes-v1';$('map').value=match.map;$('experimentInfo').textContent=match.experiment==='combined'?'Броня спереди: 2 заряда, восстановление после 3с без попаданий и 2м движения. X / кнопка маршрута меняет путь будущих миньонов. Ремонт +2♥ сверху и 3 ракеты снизу появляются на 20с, затем каждые 45с и исчезают через 20с. Ремонт не восстанавливает броню. Ракеты обходят броню.':match.experiment==='legacy'?'Прежняя игра с лабиринтом и находками.':match.experiment==='control'?'Два фиксированных пути, пополнение поровну, без находок.':match.experiment==='supply'?'Ремонт +2♥ сверху и 3 прямые ракеты снизу: появление на 20-й секунде и каждые 45 секунд; исчезновение через 20 секунд. Предупреждение за 10 секунд. На полном здоровье или запасе 6 ракет находка остаётся. Только главные танки; без брони и приказов.':match.experiment==='armor'?'Фронт ±60° поглощает 1 урона, запас — 2 заряда. Бок, тыл и ракеты обходят броню. Оба заряда восстанавливаются после 3 секунд без попаданий И 2 метров движения. Корпус поворачивает до 180°/с; башня независима. Это опыт броня + поворот, сравни с L0.':'Та же общая основа. X / Numpad0 или кнопка меняют путь будущего пополнения. Вышедших миньонов не отзывают.';$('setupError').textContent=setupError;$('use03').hidden=!setupError.includes('0.3');$('play').disabled=!!setupError;$('results').hidden=!(run?.finishReason);$('storageStatus').textContent=runStore.error||`В журнале: ${runStore.runs.length} из 20 матчей. Хранение только на этом устройстве.`;if(run?.finishReason)$('resultText').textContent=`${PROFILES[match.experiment].label} · ${run.rulesetId} · ${run.buildId} · ${run.completed?(run.winner===null?'Ничья':`Победила команда ${run.winner+1}`):'Прерван, без поражения'} · ${run.timeSim.toFixed(1)} с. Урон базам: бирюзовый танк ${run.summary.baseDamage[0].tank}, миньоны ${run.summary.baseDamage[0].minion}; розовый танк ${run.summary.baseDamage[1].tank}, миньоны ${run.summary.baseDamage[1].minion}.`;
@@ -283,6 +287,7 @@ function updateCard(help=false){
  $('title').textContent=match.status==='finished'?(match.winner===null?'Обе базы разрушены.':`${match.winner===0?'Бирюзовая':'Розовая'} команда победила.`):match.status==='paused'?'Бой на паузе.':'Прикрой свою базу.';
  $('message').textContent=match.status==='finished'?'Победа определяется только разрушением базы. Запусти новый бой или сравни другую версию.':match.status==='paused'?'Базы, танки, миньоны и снаряды ждут. Продолжи явно, когда будешь готов.':match.map==='maze'?'Пробирайся к базе через лабиринт. Малые танки патрулируют, выбирают повороты и постепенно наступают. Кирпичи можно разбить, открыв короткий путь.':'Два маршрута, два автоматических помощника и один танк у каждого игрока. Миньонов нельзя игнорировать: они сносят базу.';
  $('play').textContent=match.status==='finished'?'Повторить этот вариант':match.status==='paused'?'Продолжить':'Начать бой';$('pause').textContent=match.status==='paused'?'▶':'Ⅱ';
+ if(match.status==='playing')closeHandling();
  art?.card(match,run);
  fitBattleScreen();
  room?.paint();
@@ -296,6 +301,10 @@ const maps=[{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',fire:'Space',aimLeft
 const managed=new Set([...maps.flatMap(m=>Object.values(m)),'KeyT','Backslash','KeyG','Minus','KeyX','Numpad0','Escape']);
 function toggle(team,what){if(online)team=myTeam();if(team===1&&match.bot)return;const u=match.units.find(u=>u.team===team&&u.kind==='tank');if(what==='arc')u.high=!u.high;else{const options=availableWeapons(u);u.shell=options[(options.indexOf(u.shell)+1)%options.length];}}
 document.addEventListener('keydown',e=>{
+ if($('speedPanel')&&!$('speedPanel').hidden){
+  if(e.code==='Escape'){e.preventDefault();closeHandling();}
+  return;
+ }
  if(!managed.has(e.code)||e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement)return;
  if(e.target instanceof HTMLButtonElement&&match.status!=='playing'&&['Space','Enter'].includes(e.code))return;
  e.preventDefault();if(e.code==='Escape'){if(!e.repeat)pause();return;}if(match.status!=='playing'||waitingForTurn())return;
@@ -635,13 +644,88 @@ $('compare').textContent='L0 — исходные «Два пути»';$('compar
 for(const id of ['fun','clarity','controlRating','feedbackNote'])$(id).addEventListener('change',()=>{if(!run)return;const rating=id=>{const n=Number($(id).value);return n>=1&&n<=7&&Number.isInteger(n)?n:null;};run.feedback={fun:rating('fun'),clarity:rating('clarity'),control:rating('controlRating'),note:$('feedbackNote').value.slice(0,500)};runStore.put(run);});
 $('exportRuns').addEventListener('click',()=>{if(run)runStore.put(run);$('exportPreview').hidden=false;$('exportPreview').value=runStore.export();const blob=new Blob([runStore.export()],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='tanchiki-results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);});$('clearRuns').addEventListener('click',()=>{runStore.clear();updateCard();});
 window.addEventListener('pagehide',()=>{if(run)runStore.put(run);});
+function closeHandling(){
+ const panel=$('speedPanel');
+ if(!panel||panel.hidden)return;
+ panel.hidden=true;
+ $('overlay').firstElementChild.hidden=false;
+ $('overlay').scrollTop=0;
+}
+function setRoomHandling(values){
+ handling=applyHandling(match,values);
+ if($('speedPanel')&&!$('speedPanel').hidden)showHandling();
+}
+function showHandling(){
+ const panel=$('speedPanel'),guest=online&&room?.guest;
+ const locked=online&&(!room||guest||room.ready);
+ $('speedNote').textContent=guest?'Скорость обоих танков выбирает создатель комнаты.':
+  locked?'После подтверждения готовности настройки закрыты.':
+  online?'Настройки действуют для обоих игроков.':'Настройки действуют для тебя и соперника.';
+ for(const key of ['move','turn']){
+  const input=$(key+'Speed');
+  input.disabled=locked;input.value=handling[key];input.oninput();
+ }
+ $('speedReset').hidden=locked;
+ $('speedDone').textContent=locked?'Назад':'Готово';
+ $('overlay').firstElementChild.hidden=true;
+ panel.hidden=false;
+ $('overlay').scrollTop=0;
+}
+function setupHandling(){
+ const overlay=$('overlay'),eyebrow=overlay.querySelector('.eyebrow');
+ const row=document.createElement('div');
+ row.id='speedRow';
+ eyebrow.before(row);row.append(eyebrow);
+ const button=document.createElement('button');
+ button.id='speedOpen';button.setAttribute('aria-controls','speedPanel');
+ button.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Скорость';
+ button.onclick=showHandling;row.append(button);
+ const panel=document.createElement('section');
+ panel.hidden=true;panel.id='speedPanel';panel.className='card';
+ panel.setAttribute('aria-labelledby','speedTitle');
+ panel.innerHTML=`<h2 id="speedTitle">Скорость танка</h2>
+ <p id="speedNote"></p>
+ <label for="moveSpeed">Движение <output id="moveValue" for="moveSpeed"></output></label>
+ <input id="moveSpeed" type="range">
+ <label for="turnSpeed">Поворот башни <output id="turnValue" for="turnSpeed"></output></label>
+ <input id="turnSpeed" type="range">
+ <div class="speedActions"><button id="speedReset">Сбросить</button><button id="speedDone">Готово</button></div>`;
+ overlay.append(panel);
+ for(const key of ['move','turn']){
+  const input=$(key+'Speed'),{min,max,step}=handlingLimits[key];
+  Object.assign(input,{min,max,step});
+  input.oninput=()=>{
+   const text=key==='move'?input.value+'%':input.value+'°/с';
+   $(key+'Value').value=text;
+   input.setAttribute('aria-valuetext',text);
+   input.style.setProperty('--fill',100*(input.valueAsNumber-min)/(max-min)+'%');
+  };
+ }
+ $('speedReset').onclick=()=>{
+  for(const key of ['move','turn']){
+   const input=$(key+'Speed');input.value=handlingLimits[key].initial;input.oninput();
+  }
+ };
+ $('speedDone').onclick=()=>{
+  if(!$('moveSpeed').disabled&&(!online||room&&!room.guest&&!room.ready)){
+   const values={move:$('moveSpeed').valueAsNumber,turn:$('turnSpeed').valueAsNumber};
+   if(values.move!==handling.move||values.turn!==handling.turn){
+    handling=applyHandling(match,values);
+    if(run)recordEvent(run,{type:'handling',...handling},match.time);
+    try{localStorage.setItem(handlingKey,JSON.stringify(handling));}catch{}
+    room?.handlingChanged();
+   }
+  }
+  closeHandling();button.focus({preventScroll:true});
+ };
+}
 async function connectRoom(){
  $('play').disabled=true;
  $('title').textContent='Подключение…';$('message').textContent='';$('play').textContent='Соединяемся…';
  try{
-  const {openRoom}=await import('./pvp-room.mjs?v=4');
+  const {openRoom}=await import('./pvp-room.mjs?v=5');
   room=await openRoom({
-   game:()=>match,portrait:()=>waitingForTurn(),
+   game:()=>match,handling:()=>handling,setHandling:setRoomHandling,portrait:()=>waitingForTurn(),
    unlock(){
     if(!soundChosen){soundChosen=true;muted=false;$('sound').setAttribute('aria-pressed','true');$('sound').setAttribute('aria-label','Выключить звук');}
     beep('fire');
@@ -670,11 +754,11 @@ if(useGrove){
  document.querySelector('main').inert=true;
  $('play').disabled=true;
  $('title').textContent='Загружаем карту…';
- import('./grove/grove-play.mjs?v=16')
+ import('./grove/grove-play.mjs?v=17')
  .then(module=>module.mount({scene,scenery,renderer,sun,match,unitViews,baseViews,mapRoad,camera,outpostViews}))
  .then(result=>{
   art=result;viewport.dataset.tank='grove';$('difficulty').value=match.cfg.difficulty||difficulty;$('difficulty').addEventListener('change',()=>reset('variant_change'));$('map').value=match.map;
-  begin();document.querySelector('main').inert=false;
+  setupHandling();begin();document.querySelector('main').inert=false;
   if(online)connectRoom();
   else{
    const invite=document.createElement('a');
@@ -687,7 +771,7 @@ if(useGrove){
   $('message').textContent='Обнови страницу. Если ошибка повторится, открой обычную тестовую версию.';
  });
 }else begin();
-Object.defineProperty(window,'hybrid',{get:()=>({difficulty:match.cfg.difficulty,version:match.version,map:match.map,status:match.status,time:match.time,winner:match.winner,bot:match.bot,bases:match.bases.map(b=>({team:b.team,hp:b.hp})),units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,ammo:u.ammo,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles})});
+Object.defineProperty(window,'hybrid',{get:()=>({handling:{...handling},difficulty:match.cfg.difficulty,version:match.version,map:match.map,status:match.status,time:match.time,winner:match.winner,bot:match.bot,bases:match.bases.map(b=>({team:b.team,hp:b.hp})),units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,ammo:u.ammo,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles})});
 function frame(now){
  const dt=Math.min((now-last)/1000,.1);last=now;let events=[];
  if(art&&!dirty&&match.status!=='playing'&&endReveal<=0){requestAnimationFrame(frame);return;}

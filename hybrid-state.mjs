@@ -8,6 +8,25 @@ export const angle=(x,z)=>Math.atan2(x,z);
 // around ±π, cap travel per simulation tick and ease the last few degrees.
 const headingError=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
 const tankHandling={speed:2.56,tankAcceleration:8,turretRate:210*Math.PI/180,rangeRate:12};
+export const handlingLimits=Object.freeze({
+ move:{min:50,max:175,step:5,initial:100},
+ turn:{min:60,max:420,step:10,initial:210}
+});
+export function applyHandling(m,values){
+ const read=key=>{
+  const {min,max,step,initial}=handlingLimits[key],v=values?.[key];
+  return Number.isFinite(v)?clamp(Math.round(v/step)*step,min,max):initial;
+ };
+ const move=read('move'),turn=read('turn');
+ if(m.version==='0.3'){
+  // Scale thrust with the speed cap so every setting is reachable
+  // against drag and partial stick deflection remains proportional.
+  m.cfg.speed=tankHandling.speed*move/100;
+  m.cfg.tankAcceleration=tankHandling.tankAcceleration*move/100;
+  m.cfg.turretRate=turn*Math.PI/180;
+ }
+ return {move,turn};
+}
 function follow(error,rate,dt){
  const step=Math.abs(error)<.001?error:error*(1-Math.exp(-18*dt));
  return clamp(step,-rate*dt,rate*dt);
@@ -622,7 +641,7 @@ export function step(m,dt,inputs={}){
   }
   if(heavy){
    if(Number.isFinite(c.aim))u.turret+=follow(headingError(u.turret,c.aim),m.cfg.turretRate,dt);
-   else u.turret+=clamp(c.turn||0,-1,1)*2.1*dt;
+   else u.turret+=clamp(c.turn||0,-1,1)*2.1*(m.cfg.turretRate/tankHandling.turretRate)*dt;
    if(c.range)u.range+=follow(clamp(c.range,2,8)-u.range,m.cfg.rangeRate,dt);
    else u.range=clamp(u.range+(c.rangeDelta||0)*3*dt,2,8);
   }else{

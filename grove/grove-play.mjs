@@ -1,4 +1,4 @@
-import {projectilePose} from '../hybrid-state.mjs?v=grove-12'
+import {projectilePose} from '../hybrid-state.mjs?v=grove-13'
 import * as T from '../vendor/three.module.js'
 import {landscape,loadArt,enamel,projectileModel,surfaceFinish} from './grove-land.mjs?v=10'
 
@@ -70,7 +70,7 @@ function thumbControls(){
 function interfaceSetup(){
  document.title='Танчики · Солнечная роща'
  const css=document.createElement('link')
- css.rel='stylesheet';css.href=new URL('grove-play.css?v=7',import.meta.url).href
+ css.rel='stylesheet';css.href=new URL('grove-play.css?v=8',import.meta.url).href
  document.head.append(css)
  document.querySelector('header strong').textContent='ТАНЧИКИ'
  $('map').prepend(new Option('Солнечная роща','grove'))

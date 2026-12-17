@@ -169,14 +169,14 @@ export async function openRoom(api){
   if(document.hidden||api.portrait()){pause();return}
   const fresh=api.game().status==='finished'
   const id=roundId+1
-  if(send({type:'start',fresh,id}))go(fresh,id)
+  if(send({type:'start',fresh,id,handling:api.handling()}))go(fresh,id)
  }
  controls.addEventListener('click',e=>{
   e.stopImmediatePropagation()
   if(failed){location.reload();return}
   if(!active||ready||api.portrait())return
   api.unlock();ready=true;reason=''
-  send({type:'ready'});paint();tryStart()
+  send({type:'ready',handling:api.handling()});paint();tryStart()
  },true)
  function onPacket(p){
   if(!p||typeof p.type!=='string')return
@@ -184,11 +184,19 @@ export async function openRoom(api){
   if(p.type==='ping'){send({type:'pong'});return}
   if(p.type==='pause'){if(api.game().status!=='finished')freeze();return}
   const m=api.game()
+  if(!host&&p.type==='handling'&&m.status!=='playing'){
+   ready=otherReady=false
+   api.setHandling(p.handling)
+   reason='Создатель изменил скорость. Подтверди готовность.'
+   paint();return
+  }
   if(p.type==='ready'&&m.status!=='playing'){
+   // A ready message and a settings change can cross in flight.
+   if(host&&p.handling&&(p.handling.move!==api.handling().move||p.handling.turn!==api.handling().turn))return
    otherReady=true;paint();tryStart();return
   }
   if(!host&&p.type==='start'&&ready&&m.status!=='playing'&&Number.isSafeInteger(p.id)){
-   go(p.fresh,p.id);return
+   api.setHandling(p.handling);go(p.fresh,p.id);return
   }
   if(m.status!=='playing'||p.id!==roundId)return
   if(host&&p.type==='input'&&p.c){
@@ -210,7 +218,7 @@ export async function openRoom(api){
  function connected(c){
   link=c;active=true;mode='connected';reason='';latest=performance.now()
   failed=false;retries=0;clearTimeout(dialTimer);neutral()
-  if(host)send({type:'welcome',s:snapshot(api.game(),[])})
+  if(host)send({type:'welcome',handling:api.handling(),s:snapshot(api.game(),[])})
   paint()
  }
  // Keep the relay socket while a peer leaves and re-enters. No invitation
@@ -249,7 +257,7 @@ export async function openRoom(api){
     connected(channel)
    }else if(!host&&p.type==='welcome'){
     try{
-     receiveState(api.game(),p.s,false)
+     api.setHandling(p.handling);receiveState(api.game(),p.s,false)
      api.setStatus(p.s.finished?'finished':p.s.paused?'paused':'intro')
      connected(channel)
     }catch{fail('Обновите игру на обоих устройствах.')}
@@ -293,7 +301,7 @@ export async function openRoom(api){
     if(p.type==='full'){fail('Оба места заняты. Для другой пары создай новую комнату.');c.close();return}
     if(p.type!=='welcome'||active||failed){c.close();return}
     try{
-     receiveState(api.game(),p.s,false)
+     api.setHandling(p.handling);receiveState(api.game(),p.s,false)
      api.setStatus(p.s.finished?'finished':p.s.paused?'paused':'intro')
     }catch{fail('Обновите игру на обоих устройствах.');return}
    }
@@ -384,7 +392,12 @@ export async function openRoom(api){
  if(relay)openRelay();else open(true)
  timer=setInterval(watch,850)
  return {
-  get guest(){return !host},paint,pause,
+  get guest(){return !host},get ready(){return ready},paint,pause,
+  handlingChanged(){
+   if(!host||ready||!active||api.game().status==='playing')return
+   otherReady=false
+   send({type:'handling',handling:api.handling()});paint()
+  },
   hostControls(local){
    const current=performance.now()-lastInput<350
    const cmd=current?(fire||remote):{}
