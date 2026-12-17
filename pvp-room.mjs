@@ -32,14 +32,17 @@ function receiveState(m,s,animate){
   if(animate&&Math.hypot(old.x-obj.x,old.z-obj.z)<1.5)paths.push({obj,x:obj.x,z:obj.z,old})
  }
  m.units.forEach((u,i)=>{
-  const old={x:u.x,z:u.z}
+  const old={x:u.x,z:u.z,yaw:u.yaw,turret:u.turret,range:u.range}
   fields.forEach((k,j)=>{
    // The guest chooses the weapon locally. An in-flight previous packet
    // must never overwrite a weapon selected during an aiming gesture.
    if(u.id==='1-0'&&(k==='shell'||k==='high'))return
    u[k]=s.u[i][j]
   })
-  track(u,old)
+  if(animate&&u.kind==='tank'&&u.hp>0&&Math.hypot(u.x-old.x,u.z-old.z)<1.5){
+   const delta=angle=>Math.atan2(Math.sin(angle),Math.cos(angle))
+   paths.push({obj:u,x:u.x,z:u.z,old,gun:delta(u.turret-old.turret),hull:delta(u.yaw-old.yaw),range:u.range-old.range})
+  }else track(u,old)
  })
  m.bases.forEach((b,i)=>{[b.hp,b.protected]=s.b[i]})
  m.outposts.forEach((o,i)=>{[o.hp,o.turret]=s.o[i]})
@@ -407,8 +410,16 @@ export async function openRoom(api){
     if(send({type:'input',id:roundId,c:{...c,shell:u.shell,high:u.high}}))lastSent=now
    }
    const f=number((now-receivedAt)/50,0,1)
-   for(const {obj,x,z,old} of paths){obj.x=old.x+(x-old.x)*f;obj.z=old.z+(z-old.z)*f}
-   if(Number.isFinite(c.aim)){u.turret=c.aim;if(Number.isFinite(c.range))u.range=number(c.range,2,8)}
+   // Interpolate both guns from the host's simulation, including the
+   // guest's own sight. Local aim is an order, not an instant gun bearing.
+   for(const {obj,x,z,old,gun,hull,range} of paths){
+    obj.x=old.x+(x-old.x)*f;obj.z=old.z+(z-old.z)*f
+    if(gun!==undefined){
+     obj.turret=old.turret+gun*f
+     obj.yaw=old.yaw+hull*f
+     obj.range=old.range+range*f
+    }
+   }
    const batch=guestEvents;guestEvents=[];return batch
   }
  }

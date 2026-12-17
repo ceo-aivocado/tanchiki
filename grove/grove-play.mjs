@@ -1,4 +1,4 @@
-import {projectilePose} from '../hybrid-state.mjs?v=grove-11'
+import {projectilePose} from '../hybrid-state.mjs?v=grove-12'
 import * as T from '../vendor/three.module.js'
 import {landscape,loadArt,enamel,projectileModel,surfaceFinish} from './grove-land.mjs?v=10'
 

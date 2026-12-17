@@ -4,12 +4,20 @@ export const CONFIG=Object.freeze({width:20,height:12,seed:20261006,baseHP:30,ta
 export const VERSIONS=['0.1','0.2','0.3'];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const angle=(x,z)=>Math.atan2(x,z);
+// The hull and the gun can track different headings. Use the short way
+// around ±π, cap travel per simulation tick and ease the last few degrees.
+const headingError=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
+const tankHandling={speed:2.56,tankAcceleration:8,turretRate:210*Math.PI/180,rangeRate:12};
+function follow(error,rate,dt){
+ const step=Math.abs(error)<.001?error:error*(1-Math.exp(-18*dt));
+ return clamp(step,-rate*dt,rate*dt);
+}
 export function createMatch({version='0.1',bot=false,map='maze',experiment='legacy',config={}}={}){
  if(!VERSIONS.includes(version))throw new Error('Unknown rules version');
  if(!PROFILES[experiment])throw Error('Unknown experiment');
  if(experiment!=='legacy'&&version!=='0.3')throw Error('Для эксперимента нужна версия 0.3.');
  if(experiment==='combined')map=abcMapId(map);
- const cfg={...CONFIG,...config};
+ const cfg={...CONFIG,...(version==='0.3'?tankHandling:{}),...config};
  if(map==='grove'&&!Object.hasOwn(groveLevels,cfg.difficulty))cfg.difficulty='normal';
  const bases=[0,1].map(team=>({team,x:team===0?-8.9:8.9,z:0,r:.85,h:1.2,hp:cfg.baseHP,maxHP:cfg.baseHP}));
  const units=[];
@@ -300,6 +308,7 @@ function groveAI(m,u){
   // the lock even if the same opponent remains the preferred target.
   if(chief&&m.cfg.adaptiveGuard&&!hasShot)b.lockedAt=m.time;
   fireNow=hasShot&&m.time-b.lockedAt>=(chief?settings.reaction:.29)&&u.cooldown<=0;
+  if(chief&&m.version==='0.3'&&Math.abs(headingError(u.turret,aim))>.12)fireNow=false;
   // Regrouping can outlast the reload. Telegraph the first volley back
   // without changing the firing or movement decisions below.
   if(chief&&hasShot&&(!fireNow||b.withdrawUntil>m.time)){
@@ -597,17 +606,30 @@ export function step(m,dt,inputs={}){
   u.shield=Math.max(0,u.shield-dt);u.cooldown=Math.max(0,u.cooldown-dt);
   const c=u.kind==='minion'||(m.bot&&u.team===1)?ai(m,u):inputs[u.team]||{};
   let dx=clamp(c.x||0,-1,1),dz=clamp(c.z||0,-1,1),length=Math.hypot(dx,dz);if(length>1){dx/=length;dz/=length;}
+  const heavy=m.version==='0.3'&&u.kind==='tank';
   const speed=u.kind==='tank'?m.cfg.speed:m.cfg.minionSpeed;
   if(m.version==='0.1'){u.vx=dx*speed;u.vz=dz*speed;}
   else{
-   const drag=Math.exp(-m.cfg.drag*dt);u.vx=u.vx*drag+dx*m.cfg.acceleration*dt;u.vz=u.vz*drag+dz*m.cfg.acceleration*dt;
+   const drag=Math.exp(-m.cfg.drag*dt),accel=heavy?m.cfg.tankAcceleration:m.cfg.acceleration;
+   u.vx=u.vx*drag+dx*accel*dt;u.vz=u.vz*drag+dz*accel*dt;
    const v=Math.hypot(u.vx,u.vz),max=length>.01?speed:5;
    if(v>max){u.vx*=max/v;u.vz*=max/v;}
   }
-  if(length>.01){const desired=angle(dx,dz);if(['armor','combined'].includes(m.experiment)&&u.kind==='tank'){const delta=Math.atan2(Math.sin(desired-u.yaw),Math.cos(desired-u.yaw));u.yaw+=clamp(delta,-ARMOR.turnSpeed*dt,ARMOR.turnSpeed*dt);}else u.yaw=desired;}
-  if(m.version==='0.1')u.turret=Number.isFinite(c.aim)?c.aim:u.yaw;
-  else if(Number.isFinite(c.aim))u.turret=c.aim;else u.turret+=(c.turn||0)*2.5*dt;
-  if(c.range)u.range=clamp(c.range,2,8);else u.range=clamp(u.range+(c.rangeDelta||0)*3*dt,2,8);
+  if(length>.01){
+   const desired=angle(dx,dz);
+   if(heavy)u.yaw+=clamp(headingError(u.yaw,desired),-ARMOR.turnSpeed*dt,ARMOR.turnSpeed*dt);
+   else u.yaw=desired;
+  }
+  if(heavy){
+   if(Number.isFinite(c.aim))u.turret+=follow(headingError(u.turret,c.aim),m.cfg.turretRate,dt);
+   else u.turret+=clamp(c.turn||0,-1,1)*2.1*dt;
+   if(c.range)u.range+=follow(clamp(c.range,2,8)-u.range,m.cfg.rangeRate,dt);
+   else u.range=clamp(u.range+(c.rangeDelta||0)*3*dt,2,8);
+  }else{
+   if(m.version==='0.1')u.turret=Number.isFinite(c.aim)?c.aim:u.yaw;
+   else if(Number.isFinite(c.aim))u.turret=c.aim;else u.turret+=(c.turn||0)*2.5*dt;
+   if(c.range)u.range=clamp(c.range,2,8);else u.range=clamp(u.range+(c.rangeDelta||0)*3*dt,2,8);
+  }
   const beforeX=u.x,beforeZ=u.z;move(m,u,u.vx*dt,u.vz*dt);
   const navPoint=u.patrol?.point||u.route?.point;
   if((length>.1||(navPoint&&Math.hypot(u.x-navPoint.x,u.z-navPoint.z)>.2))&&Math.hypot(u.x-beforeX,u.z-beforeZ)<dt*.15)u.stuck+=dt;else u.stuck=Math.max(0,u.stuck-dt);
@@ -634,7 +656,8 @@ export function step(m,dt,inputs={}){
     :!u.brain&&c.fire&&u.cooldown>0?reload:0;
   }
   collect(m,u,c.manualPads);
-  if(c.fire){
+  const botTurning=heavy&&m.bot&&u.team===1&&Number.isFinite(c.aim)&&Math.abs(headingError(u.turret,c.aim))>.12;
+  if(c.fire&&!botTurning){
    const shot=fire(m,u);
    // A rapid reload can finish before the bot thinks again. Keep the
    // muzzle hot between rounds of a burst without changing its cadence.
