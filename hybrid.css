@@ -41,3 +41,13 @@ body[data-turn] main,body.driving[data-turn] main{
 }
 body[data-turn="-1"] main,body.driving[data-turn="-1"] main{inset:100dvh auto auto 0;transform:rotate(-90deg)}
 body[data-turn][data-overlay=true] #flipGame{display:block;position:absolute;z-index:8;bottom:10px;right:max(10px,var(--far));min-height:44px;font-size:14px;padding:8px 14px;border-radius:14px;color:#ecffd3;background:#11352def}
+
+/* Pinch and double-tap must not move the page underneath the controls. */
+@media (pointer:coarse),(max-width:900px){
+ html:has(body.driving),body.driving{overflow:hidden;overscroll-behavior:none;touch-action:none}
+ body.driving main,body.driving main *{touch-action:none}
+ body.driving main[data-fit]{
+  inset:0 auto auto 0;width:var(--fit-w);height:var(--fit-h);
+  transform-origin:0 0;transform:var(--fit-transform)
+ }
+}

@@ -284,12 +284,13 @@ function updateCard(help=false){
  $('message').textContent=match.status==='finished'?'Победа определяется только разрушением базы. Запусти новый бой или сравни другую версию.':match.status==='paused'?'Базы, танки, миньоны и снаряды ждут. Продолжи явно, когда будешь готов.':match.map==='maze'?'Пробирайся к базе через лабиринт. Малые танки патрулируют, выбирают повороты и постепенно наступают. Кирпичи можно разбить, открыв короткий путь.':'Два маршрута, два автоматических помощника и один танк у каждого игрока. Миньонов нельзя игнорировать: они сносят базу.';
  $('play').textContent=match.status==='finished'?'Повторить этот вариант':match.status==='paused'?'Продолжить':'Начать бой';$('pause').textContent=match.status==='paused'?'▶':'Ⅱ';
  art?.card(match,run);
+ fitBattleScreen();
  room?.paint();
 }
 $('version').innerHTML=VERSIONS.map(v=>`<option value="${v}">${v}</option>`).join('');$('version').value=match.version;$('map').value=match.map;$('bot').checked=match.bot;$('experiment').value=requestedExperiment;$('seed').value=String(initialSeed);
 $('version').addEventListener('change',()=>reset('variant_change'));$('map').addEventListener('change',()=>{reset('variant_change');if(!useGrove&&match.experiment==='combined'&&window.history?.replaceState){const link=new URL(window.location.href);link.searchParams.set('map',match.map);window.history.replaceState(null,'',link);}});$('experiment').addEventListener('change',()=>reset('variant_change'));$('seed').addEventListener('change',()=>reset('variant_change'));$('use03').addEventListener('click',()=>{$('version').value='0.3';reset('variant_change');});$('bot').addEventListener('change',()=>{if(match.experiment!=='legacy'){reset('mode_change');return;}match.bot=$('bot').checked;updateSetupLink();for(const code of Object.values(maps[1])){keys.delete(code);released.delete(code);tapUntil.delete(code);}updateCard();});$('reset').addEventListener('click',()=>{if(!online)reset()});$('pause').addEventListener('click',pause);
 $('help').addEventListener('click',()=>{if(match.status==='playing')pause();else updateCard(true);});
-$('play').addEventListener('click',()=>{if(online||waitingForTurn()||setupError)return;if(match.status==='finished'){if(run){run.selectedReplay=match.experiment;runStore.put(run);}reset();}if(match.status==='intro'){clearFeedback();start(match);run=createRun(match,{inputType:'keyboard',screen:{width:window.innerWidth||viewport.clientWidth,height:window.innerHeight||viewport.clientHeight}});lastSavedSecond=-1;recordEvent(run,{type:'start'},match.time);for(const u of match.units)recordEvent(run,{type:'spawn',id:u.id,team:u.team,kind:u.kind},0);runStore.put(run);}else if(match.status==='paused'){setPaused(match,false);recordEvent(run,{type:'pause',paused:false},match.time);}clearInput();if(!soundChosen){soundChosen=true;muted=false;$('sound').setAttribute('aria-pressed','true');$('sound').setAttribute('aria-label','Выключить звук');}beep('fire');updateCard();viewport.focus();});
+$('play').addEventListener('click',()=>{if(online||waitingForTurn()||setupError)return;if(match.status==='finished'){if(run){run.selectedReplay=match.experiment;runStore.put(run);}reset();}if(match.status==='intro'){clearFeedback();start(match);run=createRun(match,{inputType:'keyboard',screen:{width:window.innerWidth||viewport.clientWidth,height:window.innerHeight||viewport.clientHeight}});lastSavedSecond=-1;recordEvent(run,{type:'start'},match.time);for(const u of match.units)recordEvent(run,{type:'spawn',id:u.id,team:u.team,kind:u.kind},0);runStore.put(run);}else if(match.status==='paused'){setPaused(match,false);recordEvent(run,{type:'pause',paused:false},match.time);}clearInput();if(!soundChosen){soundChosen=true;muted=false;$('sound').setAttribute('aria-pressed','true');$('sound').setAttribute('aria-label','Выключить звук');}beep('fire');updateCard();viewport.focus({preventScroll:true});});
 $('sound').addEventListener('click',()=>{soundChosen=true;muted=!muted;$('sound').setAttribute('aria-pressed',String(!muted));$('sound').setAttribute('aria-label',muted?'Включить звук':'Выключить звук');beep('fire');});
 const maps=[{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',fire:'Space',aimLeft:'KeyQ',aimRight:'KeyE',far:'KeyR',near:'KeyF'},{up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',fire:'Enter',aimLeft:'Comma',aimRight:'Period',far:'ShiftRight',near:'Slash'}];
 const managed=new Set([...maps.flatMap(m=>Object.values(m)),'KeyT','Backslash','KeyG','Minus','KeyX','Numpad0','Escape']);
@@ -343,7 +344,7 @@ function aimJoystick(e){
  if(d<9)return;
  g.dragged=true;
  const aim=manualDirection(dx,dy);
- const gameHeight=quarterTurn?document.documentElement.clientWidth:innerHeight;
+ const gameHeight=viewport.clientHeight;
  const range=g.twin?2+6*Math.min(1,(d-9)/Math.max(37,Math.min(65,gameHeight*.14,dy>0?gameHeight-g.y-14:65))):2+6*Math.min(1,d/90);
  stickAim={aim,range};aimPoint=null;
  const scale=Math.min(g.twin?g.pad.clientWidth*.32:26,d)/d;
@@ -397,6 +398,7 @@ function setTurn(direction){
  quarterTurn=portrait.matches?direction:0;
  if(quarterTurn)document.body.dataset.turn=String(quarterTurn);
  else delete document.body.dataset.turn;
+ fitBattleScreen();
  resize();
 }
 $('topLeft').onclick=()=>setTurn(1);
@@ -409,10 +411,59 @@ portrait.addEventListener('change',()=>{
   else if(match.status==='playing')pause();
  }
 });
-// Invert the CSS quarter-turn once for each pointer, including drag origins.
+// The two thumbs control separate pads. Keep Safari's native page gestures
+// available in menus, but never let a pinch take over a live match.
+const surface=document.querySelector('main'),screenView=window.visualViewport;
+const inTouchBattle=()=>match.status==='playing'&&twin()&&!waitingForTurn();
+function guardGesture(e){
+ if(inTouchBattle()&&e.cancelable)e.preventDefault();
+}
+for(const event of ['gesturestart','gesturechange','gestureend']){
+ document.addEventListener(event,guardGesture,{capture:true,passive:false});
+}
+document.addEventListener('touchmove',e=>{
+ if(e.touches.length>1)guardGesture(e);
+},{capture:true,passive:false});
+
+// Standalone WebKit can still magnify the visual viewport without resizing
+// the layout viewport. Fit the existing surface into the visible rectangle.
+// The canvas, simulation, audio and live socket stay mounted throughout.
+let fittedScale=1;
+function fitBattleScreen(){
+ const v=screenView;
+ if(!v||!inTouchBattle()||!(v.scale>1.002&&v.width>0&&v.height>0)){
+  if(fittedScale!==1){
+   fittedScale=1;
+   surface.removeAttribute('data-fit');
+   for(const name of ['--fit-w','--fit-h','--fit-transform'])surface.style.removeProperty(name);
+  }
+  return;
+ }
+ fittedScale=v.scale;
+ const left=v.offsetLeft+(quarterTurn===1?v.width:0);
+ const top=v.offsetTop+(quarterTurn===-1?v.height:0);
+ surface.style.setProperty('--fit-w',(quarterTurn?v.height:v.width)*v.scale+'px');
+ surface.style.setProperty('--fit-h',(quarterTurn?v.width:v.height)*v.scale+'px');
+ surface.style.setProperty('--fit-transform',`translate(${left}px,${top}px) scale(${1/v.scale}) rotate(${90*quarterTurn}deg)`);
+ surface.dataset.fit='';
+}
+let fitFrame=0;
+function scheduleFit(){
+ if(!fitFrame)fitFrame=requestAnimationFrame(()=>{fitFrame=0;fitBattleScreen();});
+}
+screenView?.addEventListener('resize',scheduleFit);
+screenView?.addEventListener('scroll',scheduleFit);
+window.addEventListener('resize',scheduleFit);
+window.addEventListener('pageshow',scheduleFit);
+
+// Map all pointer positions back to unscaled landscape game pixels.
 function gamePoint(x,y){
- if(quarterTurn===1)return {x:y,y:document.documentElement.clientWidth-x};
- if(quarterTurn===-1)return {x:document.querySelector('main').offsetWidth-y,y:x};
+ if(fittedScale!==1){
+  x=(x-screenView.offsetLeft)*fittedScale;
+  y=(y-screenView.offsetTop)*fittedScale;
+ }
+ if(quarterTurn===1)return {x:y,y:surface.clientHeight-x};
+ if(quarterTurn===-1)return {x:surface.clientWidth-y,y:x};
  return {x,y};
 }
 function pointerDelta(e,origin){
@@ -434,7 +485,7 @@ function aimAt(e){
  }else aimPoint={x:hit.x,z:hit.z};
 }
 renderer.domElement.addEventListener('pointerdown',e=>{if(match.status==='playing'&&match.version!=='0.1'){e.preventDefault();renderer.domElement.setPointerCapture(e.pointerId);aimAt(e);
- if(art&&e.pointerType==='mouse'&&e.button===0){mouseFire=e.pointerId;pendingFire=true;viewport.focus();}}});
+ if(art&&e.pointerType==='mouse'&&e.button===0){mouseFire=e.pointerId;pendingFire=true;viewport.focus({preventScroll:true});}}});
 if(useGrove)for(const event of ['pointerup','pointercancel','lostpointercapture']){
  renderer.domElement.addEventListener(event,e=>{if(e.pointerId===mouseFire){mouseFire=null;if(event==='pointercancel')pendingFire=false;}});
 }
@@ -597,7 +648,7 @@ async function connectRoom(){
    },
    setStatus(status){
     clearInput();accumulator=0;last=performance.now();match.status=status;
-    updateCard();if(status==='playing')viewport.focus();
+    updateCard();if(status==='playing')viewport.focus({preventScroll:true});
    },
    restart(){reset('rematch');},
    finish(events){clearInput();visual(0,events);updateCard();}
