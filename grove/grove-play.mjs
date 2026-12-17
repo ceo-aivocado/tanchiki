@@ -67,7 +67,7 @@ function thumbControls(){
  explain()
  $('play').after(note)
 }
-function interfaceSetup(){
+function interfaceSetup(controls){
  document.title='Танчики · Солнечная роща'
  const css=document.createElement('link')
  css.rel='stylesheet';css.href=new URL('grove-play.css?v=8',import.meta.url).href
@@ -82,7 +82,7 @@ function interfaceSetup(){
  const card=$('overlay').firstElementChild
  const quick=document.createElement('div')
  quick.id='quickKeys'
- quick.textContent='WASD — движение · Клик — выстрел · G — смена снаряда'
+ quick.textContent=controls
  card.insertBefore(quick,$('play'))
  const rules=document.createElement('details'), log=document.createElement('details')
  rules.innerHTML='<summary>Управление и правила</summary>'
@@ -137,7 +137,7 @@ function interfaceSetup(){
   const configurable=m.experiment==='combined'||(m.experiment==='legacy'&&['grove','maze'].includes(m.map))
   row.hidden=!m.bot||m.version!=='0.3'||!configurable
   quick.hidden=m.version!=='0.3'||m.status==='finished'
-  quick.textContent=matchMedia('(pointer:coarse)').matches?'Слева движение, справа пушка и ракета.':'WASD — движение · Клик — выстрел · G — смена снаряда'
+  quick.textContent=matchMedia('(pointer:coarse)').matches?'Слева движение, справа пушка и ракета.':controls
   card.querySelector('.eyebrow').textContent=$('map').selectedOptions[0]?.textContent||'Танчики'
   document.body.classList.toggle('driving',m.status==='playing')
   if(m.status==='intro'){
@@ -669,8 +669,9 @@ function garden(scene,renderer,trees,mapRoad,camera,baseViews,outpostViews,terra
   bake(m,changed||chipped)
  }
 }
-export async function mount({scene,scenery,renderer,sun,match,unitViews,baseViews,mapRoad,camera,outpostViews}){
- const card=interfaceSetup()
+export async function mount({scene,scenery,renderer,sun,match,unitViews,baseViews,mapRoad,camera,outpostViews,rocketLabel}){
+ const controls=`WASD — движение · Мышь или трекпад — прицел · Пробел — пушка · ${rocketLabel} — ракета`
+ const card=interfaceSetup(controls)
  const [trees,tank]=await loadArt(true)
  scenery.visible=false
  renderer.toneMapping=T.NoToneMapping
@@ -687,7 +688,7 @@ export async function mount({scene,scenery,renderer,sun,match,unitViews,baseView
  const terrain={rt:new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)}),resolution:new T.Vector2()}
  equip(match.units,unitViews,tank,terrain)
  const mapUpdate=garden(scene,renderer,trees,mapRoad,camera,baseViews,outpostViews,terrain)
- const {update,hud}=battleFeedback(scene,camera,unitViews)
+ const {update,hud}=battleFeedback(scene,camera,unitViews,controls)
  return {update(m,events){mapUpdate(m);update(m,events)},hud,card,lightShot,burst,supplyModel}
 }
 
@@ -951,7 +952,7 @@ function blastPool(scene,camera,reduced){
 }
 // Pool the short-lived fragments, track marks and hit labels. No simulation
 // randomness is consumed by effects, so a recorded seed plays the same round.
-function battleFeedback(scene,camera,views){
+function battleFeedback(scene,camera,views,controls){
  const particles=new T.InstancedMesh(new T.DodecahedronGeometry(.5),new T.MeshStandardMaterial({flatShading:true}),120)
  const tracks=new T.InstancedMesh(new T.PlaneGeometry(.14,.07),new T.MeshBasicMaterial({color:0x342913,transparent:true,opacity:.23,depthWrite:false}),256)
  const dummy=new T.Object3D(),scratch=new T.Vector3(),viewport=$('viewport')
@@ -1087,7 +1088,7 @@ function battleFeedback(scene,camera,views){
   focus.hidden=m.status!=='playing'||!message
   if(focus.textContent!==message)focus.textContent=message
   if(m.map==='grove'&&m.status==='playing'){
-   $('hint').textContent='WASD — движение     ·     Мышь — прицел     ·     Клик или пробел — огонь     ·     G — смена снаряда     ·     Esc — пауза'
+   $('hint').textContent=m.version==='0.3'?controls+' · G — смена оружия для клика · Esc — пауза':'WASD — движение · Пробел — пушка · Esc — пауза'
 
   }
  }

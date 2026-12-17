@@ -298,6 +298,9 @@ $('help').addEventListener('click',()=>{if(match.status==='playing')pause();else
 $('play').addEventListener('click',()=>{if(online||waitingForTurn()||setupError)return;if(match.status==='finished'){if(run){run.selectedReplay=match.experiment;runStore.put(run);}reset();}if(match.status==='intro'){clearFeedback();start(match);run=createRun(match,{inputType:'keyboard',screen:{width:window.innerWidth||viewport.clientWidth,height:window.innerHeight||viewport.clientHeight}});lastSavedSecond=-1;recordEvent(run,{type:'start'},match.time);for(const u of match.units)recordEvent(run,{type:'spawn',id:u.id,team:u.team,kind:u.kind},0);runStore.put(run);}else if(match.status==='paused'){setPaused(match,false);recordEvent(run,{type:'pause',paused:false},match.time);}clearInput();if(!soundChosen){soundChosen=true;muted=false;$('sound').setAttribute('aria-pressed','true');$('sound').setAttribute('aria-label','Выключить звук');}beep('fire');updateCard();viewport.focus({preventScroll:true});});
 $('sound').addEventListener('click',()=>{soundChosen=true;muted=!muted;$('sound').setAttribute('aria-pressed',String(!muted));$('sound').setAttribute('aria-label',muted?'Включить звук':'Выключить звук');beep('fire');});
 const maps=[{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',fire:'Space',aimLeft:'KeyQ',aimRight:'KeyE',far:'KeyR',near:'KeyF'},{up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',fire:'Enter',aimLeft:'Comma',aimRight:'Period',far:'ShiftRight',near:'Slash'}];
+const macKeyboard=/Mac|iPhone|iPad|iPod/i.test(navigator.userAgentData?.platform||navigator.platform);
+const rocketCode=macKeyboard?'MetaRight':'ControlRight';
+const rocketLabel=macKeyboard?'Правый ⌘':'Правый Ctrl';
 const managed=new Set([...maps.flatMap(m=>Object.values(m)),'KeyT','Backslash','KeyG','Minus','KeyX','Numpad0','Escape']);
 function toggle(team,what){if(online)team=myTeam();if(team===1&&match.bot)return;const u=match.units.find(u=>u.team===team&&u.kind==='tank');if(what==='arc')u.high=!u.high;else{const options=availableWeapons(u);u.shell=options[(options.indexOf(u.shell)+1)%options.length];}}
 document.addEventListener('keydown',e=>{
@@ -305,7 +308,15 @@ document.addEventListener('keydown',e=>{
   if(e.code==='Escape'){e.preventDefault();closeHandling();}
   return;
  }
- if(!managed.has(e.code)||e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement)return;
+ if(e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement||e.target.isContentEditable)return;
+ // A modifier is a single trigger. Never latch it or depend on a keyup from the OS.
+ if(e.code===rocketCode){
+  if(match.version!=='0.3'||match.status!=='playing'||waitingForTurn()||myTank().hp<=0)return;
+  e.preventDefault();
+  if(!e.repeat){padShot=padWeapon(rocketPad,myTank());pendingFire=true;}
+  return;
+ }
+ if(!managed.has(e.code))return;
  if(e.target instanceof HTMLButtonElement&&match.status!=='playing'&&['Space','Enter'].includes(e.code))return;
  e.preventDefault();if(e.code==='Escape'){if(!e.repeat)pause();return;}if(match.status!=='playing'||waitingForTurn())return;
  if(['KeyX','Numpad0'].includes(e.code)){if(!e.repeat)queueOrder(e.code==='KeyX'?0:1);return;}
@@ -506,9 +517,12 @@ function inputs(){for(const code of released)if(performance.now()>=(tapUntil.get
  const repeating=team===0&&fireGesture?.repeat&&!fireGesture.cancel&&performance.now()-fireGesture.started>=220;
  if(repeating){fireGesture.repeating=true;prepareShot(fireButton);}
  // Preserve the trajectory shown while aiming, even if ammo was picked up mid-drag.
- if(team===0&&padShot){u.shell=padShot;padShot=null;}
+ const primary=team===0&&active('fire');
+ const queued=team===0&&padShot;
+ if(queued){u.shell=queued;u.high=true;padShot=null;}
+ else if(primary)prepareShot(fireButton);
  const c={x:Number(active('right'))-Number(active('left'))+(team===0?stick.x:0),z:Number(active('down'))-Number(active('up'))+(team===0?stick.z:0),fire:repeating||active('fire')||(team===0&&(pendingFire||mouseFire!==null)),turn:Number(active('aimRight'))-Number(active('aimLeft')),rangeDelta:Number(active('far'))-Number(active('near'))};
- if(team===0&&twin())c.manualPads=true;
+ if(team===0&&(twin()||primary||queued))c.manualPads=true;
  if(team===0&&stickAim&&!c.turn)Object.assign(c,stickAim);
  else if(team===0&&aimPoint&&!c.turn){c.aim=Math.atan2(aimPoint.x-u.x,aimPoint.z-u.z);c.range=Math.hypot(aimPoint.x-u.x,aimPoint.z-u.z);}return [team,c];
 }));for(const team of [0,1])if(pendingOrders[team])result[team].order=pendingOrders[team];pendingOrders={};pendingFire=false;return result;}
@@ -598,7 +612,7 @@ function visual(dt,events=[]){
  $('status').textContent+=match.version==='0.3'&&match.status==='playing'?` · ${tanks[myTeam()].shell==='arc'?(tanks[myTeam()].high?'ВЫСОКАЯ':'НИЗКАЯ')+' '+tanks[myTeam()].range.toFixed(1)+'м':weaponName(tanks[myTeam()])}`:'';
  if(!useGrove&&match.bot&&match.status==='playing'&&match.map!=='grove')$('status').textContent+=` · AI: ${tanks[1].intent==='defend'?'ЗАЩИТА':'АТАКА'}`;
  if(notice&&match.time<noticeUntil)$('status').textContent+=` · ${notice}`;
- $('hint').textContent=match.version==='0.1'?'WASD / Пробел · Стрелки / Enter · Esc — пауза':`Q/E · ,/. башни | v${match.version}${match.version==='0.3'?' · R/F и / Shift дальность · T/\\ дуга · G/− снаряд':''} · касание поля: прицел`;
+ $('hint').textContent=match.version==='0.1'?'WASD / Пробел · Стрелки / Enter · Esc — пауза':`Q/E · ,/. башни | v${match.version}${match.version==='0.3'?` · Пробел — пушка · ${rocketLabel} — ракета · R/F и / Shift дальность · T/\\ дуга · G/− снаряд`:''} · касание поля: прицел`;
  updateStudyHUD(tanks);
  if(art)art.hud(match,tanks,events,match.time<noticeUntil?notice:'');
  if(online){
@@ -754,8 +768,8 @@ if(useGrove){
  document.querySelector('main').inert=true;
  $('play').disabled=true;
  $('title').textContent='Загружаем карту…';
- import('./grove/grove-play.mjs?v=17')
- .then(module=>module.mount({scene,scenery,renderer,sun,match,unitViews,baseViews,mapRoad,camera,outpostViews}))
+ import('./grove/grove-play.mjs?v=18')
+ .then(module=>module.mount({scene,scenery,renderer,sun,match,unitViews,baseViews,mapRoad,camera,outpostViews,rocketLabel}))
  .then(result=>{
   art=result;viewport.dataset.tank='grove';$('difficulty').value=match.cfg.difficulty||difficulty;$('difficulty').addEventListener('change',()=>reset('variant_change'));$('map').value=match.map;
   setupHandling();begin();document.querySelector('main').inert=false;
