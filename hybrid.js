@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-import {createMatch,handlingLimits,applyHandling,weaponCooldown,start,setPaused,step,trajectory,projectilePose,VERSIONS,availableWeapons} from './hybrid-state.mjs?v=grove-14';
+import {createMatch,handlingLimits,applyHandling,weaponCooldown,start,setPaused,step,trajectory,projectilePose,VERSIONS,availableWeapons} from './hybrid-state.mjs?v=grove-15';
 import {BUILD_ID,DEFENSE,PROFILES,ARMOR,MAPS,mapRoad,supplyForecast,parseSeed} from './hybrid-experiments.mjs?v=20261008-t040-1';
 import {createRun,recordStep,recordEvent,finishRun,createStore} from './hybrid-session.mjs?v=20261008-t040-1';
 const $=id=>document.getElementById(id),viewport=$('viewport');
@@ -29,12 +29,21 @@ const handlingKey='tanchiki-handling-v1';
 let savedHandling;
 try{savedHandling=JSON.parse(localStorage.getItem(handlingKey));}catch{}
 let handling=applyHandling(match,savedHandling);
+// Aim feel and display resolution belong to this device, even when joining a duel.
+const deviceKey='tanchiki-device-v1';
+const defaultAim=50;
+let aimSensitivity=defaultAim,quality='native';
+try{
+ const local=JSON.parse(localStorage.getItem(deviceKey));
+ if(local?.aim>=20&&local.aim<=100&&Number.isFinite(local.aim))aimSensitivity=local.aim;
+ if(['native','4k','eco'].includes(local?.quality))quality=local.quality;
+}catch{}
 let keys=new Set(),pointers=new Map(),tapUntil=new Map(),released=new Set(),pendingFire=false,fireGesture=null,stickGesture=null,stick={x:0,z:0},stickAim=null,aimPoint=null,accumulator=0,last=performance.now(),muted=true,soundChosen=false,audio,notice='',noticeUntil=0,endReveal=0;
 let quarterTurn=0;
 const portrait=matchMedia('(orientation:portrait) and (max-width:900px), (orientation:portrait) and (pointer:coarse)');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x668645);
 const camera=new THREE.OrthographicCamera(-12,12,8,-8,.1,100);camera.position.set(0,24,14);camera.lookAt(0,0,0);
-const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;viewport.prepend(renderer.domElement);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;viewport.prepend(renderer.domElement);
 scene.add(new THREE.HemisphereLight(0xf2f4d9,0x3b5734,1.5));
 const sun=new THREE.DirectionalLight(0xffe7b8,3);sun.position.set(10,19,-9);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-13;sun.shadow.camera.right=13;sun.shadow.camera.top=11;sun.shadow.camera.bottom=-11;sun.shadow.normalBias=.025;scene.add(sun);
 const colors=[0x24bbce,0xe45b78],materials=new Map();
@@ -353,20 +362,46 @@ function manualDirection(dx,dy){
  const vertical=camera.position.y/Math.hypot(camera.position.y,camera.position.z);
  return Math.atan2(dx,dy/vertical);
 }
+// Limit fine corrections in real time, independent of pointer-event frequency.
+// A long drag still gives a fast turn. Wrap at ±π to follow the shorter path.
+function smoothGunAim(dt){
+ const g=fireGesture;
+ if(!g?.target||g.cancel)return;
+ const {aim,range,softness}=g.target;
+ const delta=aim-g.bearing;
+ const angle=Math.atan2(Math.sin(delta),Math.cos(delta));
+ const limit=dt*2.1*(1-softness)/softness;
+ const correction=angle*(1-Math.exp(-dt/(.15*softness)));
+ g.bearing+=Math.max(-limit,Math.min(limit,correction));
+ stickAim={aim:g.bearing,range};
+}
 function aimJoystick(e){
  const g=fireGesture;
  if(!g||g.id!==e.pointerId)return;
  const {dx,dy}=pointerDelta(e,g),d=Math.hypot(dx,dy);
  if(g.twin&&g.dragged){
   g.cancel=d<10;g.pad.classList.toggle('cancelled',g.cancel);
-  if(g.cancel){g.knob.style.transform='translate(-50%,-50%)';return;}
+  if(g.cancel){g.target=null;g.knob.style.transform='translate(-50%,-50%)';return;}
  }
- if(d<9)return;
+ const gun=g.twin&&g.pad===fireButton;
+ const softness=gun?1-aimSensitivity/100:0;
+ if(d<9+10*softness){
+  if(gun&&g.target){g.target=null;stickAim={aim:myTank().turret,range:myTank().range};}
+  return;
+ }
  g.dragged=true;
  const aim=manualDirection(dx,dy);
  const gameHeight=viewport.clientHeight;
  const range=g.twin?2+6*Math.min(1,(d-9)/Math.max(37,Math.min(65,gameHeight*.14,dy>0?gameHeight-g.y-14:65))):2+6*Math.min(1,d/90);
- stickAim={aim,range};aimPoint=null;
+ aimPoint=null;
+ const damping=softness*Math.min(1,Math.max(0,(50-d)/25));
+ if(damping>.001){
+  if(!g.target)g.bearing=myTank().turret;
+  g.target={aim,range,softness:damping};
+  stickAim={aim:g.bearing,range};
+ }else{
+  g.target=null;stickAim={aim,range};
+ }
  const scale=Math.min(g.twin?g.pad.clientWidth*.32:26,d)/d;
  g.knob.style.transform=`translate(calc(-50% + ${dx*scale}px),calc(-50% + ${dy*scale}px))`;
 }
@@ -381,7 +416,7 @@ function prepareShot(pad){
 }
 for(const pad of [fireButton,rocketPad]){
  pad.addEventListener('pointerdown',e=>{
-  if(pad===rocketPad&&!twin())return;
+  if(pad===rocketPad&&(!twin()||myTank().rocketCooldown>0))return;
   e.preventDefault();
   if(!validGesture(e)||fireGesture||myTank().hp<=0)return;
   const touch=twin();
@@ -467,9 +502,9 @@ function fitBattleScreen(){
  surface.style.setProperty('--fit-transform',`translate(${left}px,${top}px) scale(${1/v.scale}) rotate(${90*quarterTurn}deg)`);
  surface.dataset.fit='';
 }
-let fitFrame=0;
+let fitFrame=0,lastDensity=devicePixelRatio;
 function scheduleFit(){
- if(!fitFrame)fitFrame=requestAnimationFrame(()=>{fitFrame=0;fitBattleScreen();});
+ if(!fitFrame)fitFrame=requestAnimationFrame(()=>{fitFrame=0;fitBattleScreen();if(lastDensity!==devicePixelRatio)resize();});
 }
 screenView?.addEventListener('resize',scheduleFit);
 screenView?.addEventListener('scroll',scheduleFit);
@@ -526,7 +561,18 @@ function inputs(){for(const code of released)if(performance.now()>=(tapUntil.get
  if(team===0&&stickAim&&!c.turn)Object.assign(c,stickAim);
  else if(team===0&&aimPoint&&!c.turn){c.aim=Math.atan2(aimPoint.x-u.x,aimPoint.z-u.z);c.range=Math.hypot(aimPoint.x-u.x,aimPoint.z-u.z);}return [team,c];
 }));for(const team of [0,1])if(pendingOrders[team])result[team].order=pendingOrders[team];pendingOrders={};pendingFire=false;return result;}
-function resize(){dirty=true;const w=viewport.clientWidth,h=viewport.clientHeight;if(!w||!h)return;renderer.setSize(w,h);const aspect=w/h,v=useGrove?Math.max(twin()?5.59:5.88,10.78/aspect):Math.max(7.5,11.5/aspect);camera.left=-v*aspect;camera.right=v*aspect;camera.top=v;camera.bottom=-v;camera.updateProjectionMatrix();}new ResizeObserver(resize).observe(viewport);
+function resize(){
+ dirty=true;
+ const w=viewport.clientWidth,h=viewport.clientHeight;
+ if(!w||!h)return;
+ const native=window.devicePixelRatio||1;
+ lastDensity=native;
+ const longest=Math.max(w,h);
+ const requested=quality==='4k'?3840/longest:quality==='eco'?Math.min(native,1.5):native;
+ const ratio=Math.min(requested,Math.min(3840,renderer.capabilities.maxTextureSize)/longest,Math.sqrt(3840*2160/(w*h)));
+ renderer.setDrawingBufferSize(w,h,ratio);
+ const aspect=w/h,v=useGrove?Math.max(twin()?5.59:5.88,10.78/aspect):Math.max(7.5,11.5/aspect);camera.left=-v*aspect;camera.right=v*aspect;camera.top=v;camera.bottom=-v;camera.updateProjectionMatrix();}
+new ResizeObserver(resize).observe(viewport);
 function visual(dt,events=[]){
  $('defenseInfo').hidden=match.experiment!=='combined';
  let ti=0;for(const [id,v] of outpostViews){const t=match.outposts?.find(t=>t.id===id),label=$('outpostLabel'+ti++);v.root.visible=!!t;label.hidden=!t||t.hp<=0;if(!t)continue;
@@ -602,12 +648,14 @@ function visual(dt,events=[]){
    const text=g?.cancel?'Отмена':remaining>0?seconds(remaining):name+(extra?' ×'+extra:'');
    if($(label).textContent!==text)$(label).textContent=text;
    pad.classList.toggle('cooling',remaining>0);
+   if(pad===rocketPad&&pad.getAttribute('aria-disabled')!==String(remaining>0))pad.setAttribute('aria-disabled',String(remaining>0));
    pad.removeAttribute('aria-pressed');
   }
  }else{
   $('shell').textContent=tanks[myTeam()].shell==='rapid'?'СКОРОСТР.':'СНАРЯД';$('shell').setAttribute('aria-pressed',String(['direct','rapid'].includes(tanks[myTeam()].shell)));$('rocketSelect').setAttribute('aria-pressed',String(['arc','rocket'].includes(tanks[myTeam()].shell)));
   // Keep the icon and draggable knob when a wide viewport becomes narrow.
   const p=tanks[myTeam()],remaining=weaponCooldown(p);
+  rocketPad.removeAttribute('aria-disabled');rocketPad.classList.remove('cooling');
   ($('rocketLabel')||rocketPad).textContent=p.rocketCooldown>0?seconds(p.rocketCooldown):p.shell==='rocket'?`РАКЕТА ×${p.ammo.rocket}`:'РАКЕТА';
   $('fireLabel').textContent=fireGesture?'ОТПУСТИ':remaining>0?seconds(remaining):'ОГОНЬ';$('arc').disabled=tanks[myTeam()].shell!=='arc';
  }
@@ -673,20 +721,26 @@ function closeHandling(){
 }
 function setRoomHandling(values){
  handling=applyHandling(match,values);
- if($('speedPanel')&&!$('speedPanel').hidden)showHandling();
+ if($('speedPanel')&&!$('speedPanel').hidden)showHandling(true);
 }
-function showHandling(){
+function settingInput(key){
+ return $(key.endsWith('Damage')?key:key+'Speed');
+}
+function showHandling(keepDevice=false){
  const panel=$('speedPanel'),guest=online&&room?.guest;
  const locked=online&&(!room||guest||room.ready);
  $('speedNote').textContent=guest?'Настройки обоих танков выбирает создатель комнаты.':
-  locked?'После подтверждения готовности настройки закрыты.':
+  locked?'Правила боя зафиксированы до следующей паузы.':
   online?'Настройки действуют для обоих игроков.':'Настройки действуют для тебя и соперника.';
  for(const key of Object.keys(handlingLimits)){
-  const input=$(key+'Speed');
+  const input=settingInput(key);
   input.disabled=locked;input.value=handling[key];input.oninput();
  }
+ if(!keepDevice){
+  $('aimSensitivity').value=aimSensitivity;$('aimSensitivity').oninput();
+  $('displayQuality').value=quality;
+ }
  $('speedReset').hidden=locked;
- $('speedDone').textContent=locked?'Назад':'Готово';
  $('overlay').firstElementChild.hidden=true;
  panel.hidden=false;
  $('overlay').scrollTop=0;
@@ -699,39 +753,74 @@ function setupHandling(){
  const button=document.createElement('button');
  button.id='speedOpen';button.setAttribute('aria-controls','speedPanel');
  button.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Настройки';
- button.onclick=showHandling;row.append(button);
+ button.onclick=()=>showHandling();row.append(button);
  const panel=document.createElement('section');
  panel.hidden=true;panel.id='speedPanel';panel.className='card';
  panel.setAttribute('aria-labelledby','speedTitle');
  panel.innerHTML=`<h2 id="speedTitle">Настройки танка</h2>
  <p id="speedNote"></p>
+ <div class="tank-settings">
+ <div>
  <label for="moveSpeed">Движение <output id="moveValue" for="moveSpeed"></output></label>
  <input id="moveSpeed" type="range">
  <label for="turnSpeed">Поворот башни <output id="turnValue" for="turnSpeed"></output></label>
  <input id="turnSpeed" type="range">
  <label for="reloadSpeed">Перезарядка ракеты <output id="reloadValue" for="reloadSpeed"></output></label>
  <input id="reloadSpeed" type="range">
- <div class="speedActions"><button id="speedReset">Сбросить</button><button id="speedDone">Готово</button></div>`;
+ </div>
+ <div>
+ <label for="rocketDamage">Урон ракеты <output id="rocketDamageValue" for="rocketDamage"></output></label>
+ <input id="rocketDamage" type="range">
+ <label for="shellDamage">Урон снаряда <output id="shellDamageValue" for="shellDamage"></output></label>
+ <input id="shellDamage" type="range">
+ <div class="touch-aim">
+ <label for="aimSensitivity">Чувствительность пушки <output id="aimValue" for="aimSensitivity"></output></label>
+ <input id="aimSensitivity" type="range" min="20" max="100" step="5">
+ </div>
+ </div>
+ </div>
+ <div class="device-actions">
+ <label for="displayQuality">Графика
+ <select id="displayQuality">
+  <option value="native">По экрану</option>
+  <option value="4k">4K</option>
+  <option value="eco">Экономная</option>
+ </select></label>
+ <div class="speedActions"><button id="speedReset">Сбросить</button><button id="speedDone">Готово</button></div>
+ </div>`;
  overlay.append(panel);
+ const aim=$('aimSensitivity');
+ aim.oninput=()=>{
+  const text=aim.value+'%';
+  $('aimValue').value=text;aim.setAttribute('aria-valuetext',text);
+  aim.style.setProperty('--fill',100*(aim.valueAsNumber-20)/80+'%');
+ };
  for(const key of Object.keys(handlingLimits)){
-  const input=$(key+'Speed'),{min,max,step}=handlingLimits[key];
+  const input=settingInput(key),{min,max,step}=handlingLimits[key];
   Object.assign(input,{min,max,step});
   input.oninput=()=>{
-   const text=key==='reload'?input.value.replace('.',',')+' с':key==='move'?input.value+'%':input.value+'°/с';
+   const text=key==='reload'?input.value.replace('.',',')+' с':key==='move'?input.value+'%':key==='turn'?input.value+'°/с':input.value;
    $(key+'Value').value=text;
    input.setAttribute('aria-valuetext',text);
    input.style.setProperty('--fill',100*(input.valueAsNumber-min)/(max-min)+'%');
   };
  }
  $('speedReset').onclick=()=>{
+  aim.value=defaultAim;aim.oninput();$('displayQuality').value='native';
   for(const key of Object.keys(handlingLimits)){
-   const input=$(key+'Speed');input.value=handlingLimits[key].initial;input.oninput();
+   const input=settingInput(key);input.value=handlingLimits[key].initial;input.oninput();
   }
  };
  $('speedDone').onclick=()=>{
+  const nextQuality=$('displayQuality').value;
+  if(aim.valueAsNumber!==aimSensitivity||nextQuality!==quality){
+   aimSensitivity=aim.valueAsNumber;
+   if(quality!==nextQuality){quality=nextQuality;resize();}
+   try{localStorage.setItem(deviceKey,JSON.stringify({aim:aimSensitivity,quality}));}catch{}
+  }
   if(!$('moveSpeed').disabled&&(!online||room&&!room.guest&&!room.ready)){
    const settings=Object.keys(handlingLimits);
-   const values=Object.fromEntries(settings.map(key=>[key,$(key+'Speed').valueAsNumber]));
+   const values=Object.fromEntries(settings.map(key=>[key,settingInput(key).valueAsNumber]));
    if(settings.some(key=>values[key]!==handling[key])){
     handling=applyHandling(match,values);
     if(run)recordEvent(run,{type:'handling',...handling},match.time);
@@ -746,7 +835,7 @@ async function connectRoom(){
  $('play').disabled=true;
  $('title').textContent='Подключение…';$('message').textContent='';$('play').textContent='Соединяемся…';
  try{
-  const {openRoom}=await import('./pvp-room.mjs?v=6');
+  const {openRoom}=await import('./pvp-room.mjs?v=7');
   room=await openRoom({
    game:()=>match,handling:()=>handling,setHandling:setRoomHandling,portrait:()=>waitingForTurn(),
    unlock(){
@@ -777,7 +866,7 @@ if(useGrove){
  document.querySelector('main').inert=true;
  $('play').disabled=true;
  $('title').textContent='Загружаем карту…';
- import('./grove/grove-play.mjs?v=19')
+ import('./grove/grove-play.mjs?v=20')
  .then(module=>module.mount({scene,scenery,renderer,sun,match,unitViews,baseViews,mapRoad,camera,outpostViews,rocketLabel}))
  .then(result=>{
   art=result;viewport.dataset.tank='grove';$('difficulty').value=match.cfg.difficulty||difficulty;$('difficulty').addEventListener('change',()=>reset('variant_change'));$('map').value=match.map;
@@ -801,6 +890,7 @@ function frame(now){
  dirty=false;
  if(waitingForTurn()&&match.status==='playing')pause();
  if(match.status==='playing'){
+  smoothGunAim(dt);
   if(room?.guest)events=room.guestFrame(now,inputs()[0]);
   else{
    accumulator+=dt;

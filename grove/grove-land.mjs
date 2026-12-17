@@ -442,7 +442,7 @@ const granite=surfaceFinish(matte.clone(),'stone')
 for(const shape of [...stones,...rocks])shape.userData.stone=true
 const wood=chamfer(.05,.06,.008)
 // Terrain, paths and contact shading in a single world-space texture.
-const tex=document.createElement('canvas'),ctx=tex.getContext('2d'),S=inGame?1.5:2
+const tex=document.createElement('canvas'),ctx=tex.getContext('2d'),S=inGame&&(devicePixelRatio<2||renderer.capabilities.maxTextureSize<3760)?1.5:2
 tex.width=1880*S;tex.height=1120*S;ctx.scale(S,S);ctx.translate(104,89.5)
 ctx.fillStyle='#537532';ctx.fillRect(-104,-90,1880,1121)
 function dot(x,y,w,d,color,n=6){

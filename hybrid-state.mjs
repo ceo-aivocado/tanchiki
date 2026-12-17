@@ -1,6 +1,6 @@
 import {PROFILES,STUDY,DEFENSE,outpostPositions,ARMOR,SUPPLY,MAPS,abcMapId,mapWalls,studyWalls,routePoints} from './hybrid-experiments.mjs?v=20261008-t040-1';
 // Pure, deterministic local simulation. No DOM/Three/network authority claimed.
-export const CONFIG=Object.freeze({width:20,height:12,seed:20261006,baseHP:30,tankHP:5,minionHP:2,minions:2,tankRespawn:4,minionRespawn:6.5,speed:3.2,minionSpeed:1.25,shotDelay:.65,tankShotDelay:.95,tankArcDelay:8,tankDamage:2,tankArcDamage:3,minionShotDelay:1.2,damage:1,acceleration:10,drag:2.6,recoil:.7,hitImpulse:2.5,gravity:9,highFlight:2.4,lowFlight:1.2,arcShotDelay:2.8,maxArcShots:1,directRange:3.2,rocketRange:6,splashRadius:1,inheritVelocity:.15});
+export const CONFIG=Object.freeze({width:20,height:12,seed:20261006,baseHP:30,tankHP:5,minionHP:2,minions:2,tankRespawn:4,minionRespawn:6.5,speed:3.2,minionSpeed:1.25,shotDelay:.65,tankShotDelay:.95,tankArcDelay:10,tankDamage:2,tankArcDamage:3,minionShotDelay:1.2,damage:1,acceleration:10,drag:2.6,recoil:.7,hitImpulse:2.5,gravity:9,highFlight:2.4,lowFlight:1.2,arcShotDelay:2.8,maxArcShots:1,directRange:3.2,rocketRange:6,splashRadius:1,inheritVelocity:.15});
 export const VERSIONS=['0.1','0.2','0.3'];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const angle=(x,z)=>Math.atan2(x,z);
@@ -11,14 +11,17 @@ const tankHandling={speed:2.56,tankAcceleration:8,turretRate:210*Math.PI/180,ran
 export const handlingLimits=Object.freeze({
  move:{min:50,max:175,step:5,initial:100},
  turn:{min:60,max:420,step:10,initial:210},
- reload:{min:3,max:20,step:.5,initial:CONFIG.tankArcDelay}
+ reload:{min:3,max:20,step:.5,initial:CONFIG.tankArcDelay},
+ rocketDamage:{min:1,max:CONFIG.tankHP,step:1,initial:CONFIG.tankArcDamage},
+ shellDamage:{min:1,max:CONFIG.tankHP,step:1,initial:CONFIG.tankDamage}
 });
 export function applyHandling(m,values){
  const read=key=>{
   const {min,max,step,initial}=handlingLimits[key],v=values?.[key];
   return Number.isFinite(v)?clamp(Math.round(v/step)*step,min,max):initial;
  };
- const move=read('move'),turn=read('turn'),reload=read('reload');
+ const settings=Object.fromEntries(Object.keys(handlingLimits).map(key=>[key,read(key)]));
+ const {move,turn,reload,rocketDamage,shellDamage}=settings;
  if(m.version==='0.3'){
   // Scale thrust with the speed cap so every setting is reachable
   // against drag and partial stick deflection remains proportional.
@@ -29,8 +32,10 @@ export function applyHandling(m,values){
   const change=reload-m.cfg.tankArcDelay;
   for(const u of m.units)if(u.rocketCooldown>0)u.rocketCooldown=Math.max(0,u.rocketCooldown+change);
   m.cfg.tankArcDelay=reload;
+  m.cfg.tankArcDamage=rocketDamage;
+  m.cfg.tankDamage=shellDamage;
  }
- return {move,turn,reload};
+ return settings;
 }
 function follow(error,rate,dt){
  const step=Math.abs(error)<.001?error:error*(1-Math.exp(-18*dt));
@@ -498,7 +503,11 @@ export function fire(m,u){
  if(weapon==='arc'&&m.shots.filter(s=>s.owner===u.id&&s.ballistic).length>=m.cfg.maxArcShots)return null;
  const speed=weapon==='rocket'?10.5:weapon==='rapid'?14:8;
  const dx=Math.sin(u.turret),dz=Math.cos(u.turret);
- const shot={id:m.nextShot++,team:u.team,owner:u.id,x:u.x+dx*(u.r+.08),z:u.z+dz*(u.r+.08),y:.35,vx:dx*speed,vz:dz*speed,life:2.5,ballistic:false,weapon,damage:weapon==='rocket'?2:m.version==='0.3'&&u.kind==='tank'?(weapon==='arc'?m.cfg.tankArcDamage:weapon==='rapid'?m.cfg.damage:m.cfg.tankDamage):m.cfg.damage,splash:weapon==='rocket'?1.4:m.cfg.splashRadius,remainingRange:m.version==='0.3'&&weapon!=='arc'?(weapon==='rocket'?m.cfg.rocketRange:m.cfg.directRange):Infinity};
+ // Capture damage at launch, including shots still in flight when the match is paused.
+ const custom=m.version==='0.3'&&u.kind==='tank';
+ const damage=custom&&usesLauncher(u,weapon)?m.cfg.tankArcDamage
+  :custom&&weapon==='direct'?m.cfg.tankDamage:m.cfg.damage;
+ const shot={id:m.nextShot++,team:u.team,owner:u.id,x:u.x+dx*(u.r+.08),z:u.z+dz*(u.r+.08),y:.35,vx:dx*speed,vz:dz*speed,life:2.5,ballistic:false,weapon,damage,splash:weapon==='rocket'?1.4:m.cfg.splashRadius,remainingRange:m.version==='0.3'&&weapon!=='arc'?(weapon==='rocket'?m.cfg.rocketRange:m.cfg.directRange):Infinity};
  if(weapon==='arc'){
   const t=trajectory(m,u);Object.assign(shot,{x:t.ox,z:t.oz,y:t.launchY,launchY:t.launchY,gravity:t.gravity,ox:t.ox,oz:t.oz,vx:t.vx,vz:t.vz,vy:t.vy,age:0,flight:t.time,tx:t.x,tz:t.z,life:t.time+.1,ballistic:true});
  }

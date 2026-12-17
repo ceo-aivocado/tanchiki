@@ -1,6 +1,6 @@
-import {projectilePose,usesLauncher,weaponCooldown} from '../hybrid-state.mjs?v=grove-14'
+import {projectilePose,usesLauncher,weaponCooldown} from '../hybrid-state.mjs?v=grove-15'
 import * as T from '../vendor/three.module.js'
-import {landscape,loadArt,enamel,projectileModel,surfaceFinish} from './grove-land.mjs?v=10'
+import {landscape,loadArt,enamel,projectileModel,surfaceFinish} from './grove-land.mjs?v=11'
 
 const size=74, depth=size*Math.sin(Math.PI*57/180), X=x=>836+x*size,Y=z=>470.5+z*depth
 const $=id=>document.getElementById(id)
@@ -56,7 +56,7 @@ function thumbControls(){
  $('skillRow').after(mode)
  const tip=document.createElement('p')
  tip.id='thumbGuide'
- tip.textContent='Слева двигай танк. Тап по полю задаёт направление один раз. Справа потяни пушку или ракету для наведения. Чем дальше тянешь ракету, тем дальше она летит. Верни палец к центру для отмены. Быстрый тап стреляет по направлению ствола. У обоих орудий общая перезарядка.'
+ tip.textContent='Слева двигай танк. Тап по полю задаёт направление один раз. Справа потяни пушку или ракету для наведения. Чем дальше тянешь ракету, тем дальше она летит. Верни палец к центру для отмены. Быстрый тап стреляет по направлению ствола. Пушка и ракета перезаряжаются отдельно. Короткие движения помогают прицелиться точнее, длинные — быстро развернуть башню.'
  $('instructions').prepend(tip)
  const note=document.createElement('div')
  note.id='thumbHint'
@@ -70,7 +70,7 @@ function thumbControls(){
 function interfaceSetup(controls){
  document.title='Танчики · Солнечная роща'
  const css=document.createElement('link')
- css.rel='stylesheet';css.href=new URL('grove-play.css?v=9',import.meta.url).href
+ css.rel='stylesheet';css.href=new URL('grove-play.css?v=10',import.meta.url).href
  document.head.append(css)
  document.querySelector('header strong').textContent='ТАНЧИКИ'
  $('map').prepend(new Option('Солнечная роща','grove'))
@@ -675,14 +675,13 @@ export async function mount({scene,scenery,renderer,sun,match,unitViews,baseView
  const [trees,tank]=await loadArt(true)
  scenery.visible=false
  renderer.toneMapping=T.NoToneMapping
- renderer.setPixelRatio(Math.min(devicePixelRatio,innerWidth<950?1.5:1.25))
  const sky=scene.children.find(o=>o.isHemisphereLight)
  sky.color.set(0xc1dbff);sky.groundColor.set(0xb6acaa);sky.intensity=1.56
  sun.color.set(0xffe0aa);sun.intensity=4.3;sun.position.set(11,16.3,-19.5)
  Object.assign(sun.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:.1,far:65})
  sun.shadow.camera.updateProjectionMatrix()
  sun.shadow.bias=-.0001;sun.shadow.normalBias=.008;sun.shadow.radius=2
- sun.shadow.mapSize.setScalar(innerWidth<950?1536:2048)
+ sun.shadow.mapSize.setScalar(Math.min(2048,renderer.capabilities.maxTextureSize))
  const fill=new T.DirectionalLight(0xffeed7,.43)
  fill.position.set(-2,4,3);scene.add(fill)
  const terrain={rt:new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)}),resolution:new T.Vector2()}
@@ -730,7 +729,7 @@ function terrainPass(scene,renderer,camera,world,{rt,resolution}){
  renderer.domElement.addEventListener('webglcontextrestored',()=>{invalid=true})
  return (match,changed)=>{
   renderer.getDrawingBufferSize(resolution)
-  const multiplier=Math.min(1.3,2400/resolution.x,1600/resolution.y)
+  const multiplier=Math.min(1.3,Math.max(1,2400/Math.max(resolution.x,resolution.y)))
   const w=Math.max(1,Math.round(resolution.x*multiplier)),h=Math.max(1,Math.round(resolution.y*multiplier))
   if(invalid||changed||rt.width!==w||rt.height!==h){
    rt.setSize(w,h)

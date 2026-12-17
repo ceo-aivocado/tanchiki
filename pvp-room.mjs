@@ -191,12 +191,13 @@ export async function openRoom(api){
    paint();return
   }
   if(p.type==='ready'&&m.status!=='playing'){
-   if(!Number.isFinite(p.handling?.reload)){
+   const expected=api.handling(),keys=Object.keys(expected)
+   if(keys.some(key=>!Number.isFinite(p.handling?.[key]))){
     reason='У соперника старая версия игры. Попроси его обновить страницу и снова открыть приглашение.'
     paint();return
    }
    // A ready message and a settings change can cross in flight.
-   if(host&&p.handling&&(p.handling.move!==api.handling().move||p.handling.turn!==api.handling().turn||p.handling.reload!==api.handling().reload))return
+   if(host&&keys.some(key=>p.handling[key]!==expected[key]))return
    otherReady=true;paint();tryStart();return
   }
   if(!host&&p.type==='start'&&ready&&m.status!=='playing'&&Number.isSafeInteger(p.id)){
