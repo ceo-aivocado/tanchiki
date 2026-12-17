@@ -1,8 +1,6 @@
-// PeerJS is loaded only when a player requests an online room. Its cloud
-// service introduces the browsers. Only the host runs the match simulation.
-import './vendor/peerjs-1.5.5.min.js'
-// Use public STUN for direct connections. The relay hosts in the
-// library's legacy defaults have been retired (peers discussion 1172).
+// New invitations use a Cloudflare WebSocket room. Old direct links keep
+// their original PeerJS transport. The host phone simulates both modes.
+const relayURL='wss://tanchiki-duels.duel-relay.workers.dev/v1/'
 const rtc={iceServers:[{urls:'stun:stun.l.google.com:19302'}]}
 const $=id=>document.getElementById(id)
 const randomKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')
@@ -55,8 +53,11 @@ function receiveState(m,s,animate){
 export async function openRoom(api){
  const url=new URL(location.href)
  let key=url.hash.slice(1).match(/^duel=([a-f0-9]{32})$/)?.[1]
- if(!key)key=randomKey()
- url.search='?pvp=1';url.hash='duel='+key
+ const creating=!key
+ const relay=creating?url.searchParams.get('net')!=='direct':url.searchParams.get('net')==='cf'
+ if(!relay)await import('./vendor/peerjs-1.5.5.min.js')
+ if(creating)key=randomKey()
+ url.search=relay?'?pvp=1&net=cf':'?pvp=1';url.hash='duel='+key
  history.replaceState(null,'',url)
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tanchiki/forts/'+key))
  const room='tnk-'+Array.from(new Uint8Array(hash).slice(0,16),b=>b.toString(16).padStart(2,'0')).join('')
@@ -64,6 +65,15 @@ export async function openRoom(api){
  let seat=randomKey()
  try{seat=sessionStorage.getItem(sid)||seat;sessionStorage.setItem(sid,seat)}catch{}
  let peer,link,otherSeat,host=true,active=false,ready=false,otherReady=false,reason='',failed=false
+ let socket=null,lastRelay=0,lastCheck=0
+ if(relay){
+  host=creating
+  try{
+   if(creating)sessionStorage.setItem(sid+'-host',seat)
+   else host=sessionStorage.getItem(sid+'-host')===seat
+  }catch{}
+ }
+ document.body.dataset.transport=relay?'cloudflare':'direct'
  let serial=0,mode='connecting',latest=0,lastSent=0,lastInput=0,roundId=0,guestBusy=false
  let remote={},fire=null,order=null,pending=[],paths=[],receivedAt=0,guestEvents=[],connectingAt=0
  let timer,dialTimer
@@ -92,15 +102,15 @@ export async function openRoom(api){
   document.body.dataset.team=String(mine)
   document.body.dataset.connection=mode
   if(m.status==='playing')return
-  card.querySelector('.eyebrow').textContent='Крепости   /   1 × 1'
+  card.querySelector('.eyebrow').textContent=relay?'Крепости  /  1 × 1  ·  Cloudflare':'Крепости  /  1 × 1'
   const over=m.status==='finished',paused=m.status==='paused'
   const title=failed?'Не удалось войти':mode==='connecting'?'Соединяем игроков…':
    over?m.winner===null?'Ничья':m.winner===mine?'Победа!':'База потеряна':
-   paused?'Бой на паузе':active?'Оба в комнате':'Пригласи друга'
+   paused?'Бой на паузе':active?'Оба в комнате':host?'Пригласи друга':'Ждём друга'
   $('title').textContent=title
   $('message').textContent=reason||(active?
    (ready?'Ждём готовности соперника.':otherReady?'Соперник готов. Твой ход.':paused?'Для продолжения нужны оба игрока.':over?'Нажмите «Реванш» вдвоём, чтобы сыграть ещё раз.':'Разрушь базу соперника. У каждого по два помощника.'):
-   mode==='connecting'?'Устанавливаем связь…':'Отправь ссылку другу и вернись в эту вкладку.')
+   mode==='connecting'?'Устанавливаем связь…':host?'Отправь ссылку другу и вернись в эту вкладку.':'Создатель комнаты ещё не подключён.')
   const names=['Бирюза','Рубин']
   Array.from($('seats').children).forEach((s,i)=>{
    const local=mine===i
@@ -133,12 +143,13 @@ export async function openRoom(api){
  }
  function drop(msg){
   active=false;mode='waiting'
-  const old=link;link=null;old?.close()
+  const old=link;link=null;if(!relay)old?.close()
   freeze(msg)
  }
  function fail(msg){
   failed=true;mode='failed';clearTimeout(dialTimer)
   drop(msg);mode='failed';paint()
+  socket?.close()
  }
  function go(fresh,id){
   neutral();roundId=id;reason=''
@@ -195,6 +206,62 @@ export async function openRoom(api){
   failed=false;retries=0;clearTimeout(dialTimer);neutral()
   if(host)send({type:'welcome',s:snapshot(api.game(),[])})
   paint()
+ }
+ // Keep the relay socket while a peer leaves and re-enters. No invitation
+ // fragment is sent to the Worker, only its digest and a per-tab seat.
+ function openRelay(){
+  if(failed)return
+  connectingAt=lastRelay=lastCheck=performance.now()
+  mode='connecting';paint()
+  const ws=socket=new WebSocket(relayURL+room,(host?'host.':'guest.')+seat)
+  const channel={
+   get open(){return ws===socket&&ws.readyState===WebSocket.OPEN},
+   get dataChannel(){return ws},
+   send(data){ws.send(JSON.stringify(data))}
+  }
+  ws.onmessage=({data})=>{
+   if(ws!==socket||failed)return
+   lastRelay=performance.now()
+   if(data==='ok')return
+   if(data==='waiting'||data==='left'){
+    retries=0
+    drop(data==='left'?'Связь прервалась. Ждём возвращения соперника.':'')
+    return
+   }
+   if(data==='paired'){
+    if(active)drop('Восстанавливаем связь…')
+    mode='connecting';connectingAt=performance.now();paint()
+    if(!host)channel.send({type:'join',seat})
+    return
+   }
+   let p
+   try{p=JSON.parse(data)}catch{return}
+   if(active){onPacket(p);return}
+   if(host&&p.type==='join'){
+    if(otherSeat&&otherSeat!==p.seat){channel.send({type:'full'});return}
+    otherSeat=p.seat
+    connected(channel)
+   }else if(!host&&p.type==='welcome'){
+    try{
+     receiveState(api.game(),p.s,false)
+     api.setStatus(p.s.finished?'finished':p.s.paused?'paused':'intro')
+     connected(channel)
+    }catch{fail('Обновите игру на обоих устройствах.')}
+   }else if(p.type==='full')fail('Оба места заняты. Создай новую комнату.')
+  }
+  ws.onclose=e=>{
+   if(ws!==socket||failed)return
+   if(e.code===4003||e.code===4004){fail('Оба места заняты. Вернись в свою вкладку или создай новую комнату.');return}
+   reconnectRelay()
+  }
+ }
+ function reconnectRelay(){
+  const old=socket;socket=null;old?.close()
+  clearTimeout(dialTimer)
+  if(++retries>5){fail('Нет связи с Cloudflare. Проверь интернет и повтори вход.');return}
+  drop('Восстанавливаем связь с Cloudflare…')
+  mode='connecting';paint()
+  dialTimer=setTimeout(openRelay,Math.min(retries*800,4000))
  }
  function bind(c,inbound){
   let claimed=false
@@ -277,7 +344,16 @@ export async function openRoom(api){
  }
  function watch(){
   if(failed)return
-  const age=performance.now()-latest
+  const now=performance.now(),age=now-latest
+  if(relay){
+   if(!socket)return
+   if(now-lastRelay>12500||(mode==='connecting'&&now-connectingAt>14000)||(active&&age>10500)){
+    reconnectRelay();return
+   }
+   if(socket.readyState===WebSocket.OPEN&&now-lastCheck>5000){
+    socket.send('check');lastCheck=now
+   }
+  }
   if(active){
    if(age>2600&&api.game().status==='playing'){
     send({type:'pause'});freeze('Потеряна связь. Бой остановлен.')
@@ -286,7 +362,7 @@ export async function openRoom(api){
     drop('Соперник отключился. Ждём его возвращения.')
     if(!host)retry()
    }else send({type:'ping'})
-  }else if(mode==='connecting'&&performance.now()-connectingAt>23000){
+  }else if(!relay&&mode==='connecting'&&performance.now()-connectingAt>23000){
    fail('Прямое соединение не установлено. Оставьте обе вкладки открытыми. Попробуйте Wi-Fi вместо мобильной сети.')
   }
  }
@@ -297,8 +373,10 @@ export async function openRoom(api){
  window.addEventListener('pagehide',e=>{
   if(e.persisted){pause();return}
   clearInterval(timer);clearTimeout(dialTimer);serial++;peer?.destroy()
+  const old=socket;socket=null;old?.close()
  })
- open(true);timer=setInterval(watch,850)
+ if(relay)openRelay();else open(true)
+ timer=setInterval(watch,850)
  return {
   get guest(){return !host},paint,pause,
   hostControls(local){

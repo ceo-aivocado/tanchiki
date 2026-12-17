@@ -588,7 +588,7 @@ async function connectRoom(){
  $('play').disabled=true;
  $('title').textContent='Подключение…';$('message').textContent='';$('play').textContent='Соединяемся…';
  try{
-  const {openRoom}=await import('./pvp-room.mjs?v=1');
+  const {openRoom}=await import('./pvp-room.mjs?v=2');
   room=await openRoom({
    game:()=>match,portrait:()=>waitingForTurn(),
    unlock(){
