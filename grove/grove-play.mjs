@@ -70,7 +70,7 @@ function thumbControls(){
 function interfaceSetup(){
  document.title='Танчики · Солнечная роща'
  const css=document.createElement('link')
- css.rel='stylesheet';css.href=new URL('grove-play.css?v=6',import.meta.url).href
+ css.rel='stylesheet';css.href=new URL('grove-play.css?v=7',import.meta.url).href
  document.head.append(css)
  document.querySelector('header strong').textContent='ТАНЧИКИ'
  $('map').prepend(new Option('Солнечная роща','grove'))

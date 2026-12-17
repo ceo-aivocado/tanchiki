@@ -22,3 +22,22 @@ body:is([data-experiment="armor"],[data-experiment="combined"]) .scoreboard>span
 body[data-experiment="combined"] #ordersPanel{top:70px}@media(max-width:900px){body[data-experiment="combined"] #ordersPanel{top:54px}}
 
 .outpost-label{position:absolute;transform:translate(-50%,-100%);padding:2px 4px;background:#183c32de;color:#fff;border:1px solid #cbd5b7;border-radius:4px;font-size:10px;pointer-events:none;white-space:nowrap}.outpost-label[hidden],#defenseInfo[hidden]{display:none}#defenseInfo{font-size:12px;background:#d5e5b822;padding:8px;border-radius:7px}body[data-experiment="combined"] #ordersPanel{top:91px}@media(max-width:900px){body[data-experiment="combined"] #ordersPanel{top:74px}.outpost-label{font-size:9px}}
+
+/* Manual landscape for portrait-locked phones and embedded browsers. */
+#rotate .card{max-width:385px;padding:24px 18px;background:#163934;color:#f7ffed;text-align:center;border:1px solid #b6ffba40}
+#rotate img{border-radius:18px;box-shadow:0 6px 16px #04131166}
+#rotate h1{font-size:26px;letter-spacing:-.6px;margin:14px 0 8px}
+#rotate p{font-size:16px;line-height:1.4;color:#c5ddd4;margin:0 auto 18px;max-width:290px}
+.turn-options{display:flex;gap:9px}
+.turn-options button{flex:1;min-height:52px;padding:6px;border:none;border-radius:13px;background:#c3f770;color:#132f28;box-shadow:inset 0 -3px #77b446;font-size:14px;font-weight:800}
+#flipGame{display:none}
+body[data-turn]{overflow:hidden;--near:env(safe-area-inset-top);--far:env(safe-area-inset-bottom)}
+body[data-turn="-1"]{--near:env(safe-area-inset-bottom);--far:env(safe-area-inset-top)}
+body[data-turn] #rotate{display:none}
+body[data-turn] main,body.driving[data-turn] main{
+ visibility:visible;pointer-events:auto;position:fixed;inset:0 auto auto 100dvw;
+ width:100dvh;height:100dvw;max-width:none;transform-origin:0 0;transform:rotate(90deg);
+ padding-inline:var(--near) var(--far);margin:0
+}
+body[data-turn="-1"] main,body.driving[data-turn="-1"] main{inset:100dvh auto auto 0;transform:rotate(-90deg)}
+body[data-turn][data-overlay=true] #flipGame{display:block;position:absolute;z-index:8;bottom:10px;right:max(10px,var(--far));min-height:44px;font-size:14px;padding:8px 14px;border-radius:14px;color:#ecffd3;background:#11352def}

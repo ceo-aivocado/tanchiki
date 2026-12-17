@@ -34,7 +34,7 @@ footer{justify-content:center;color:#bcd9ce}
 @media(max-width:1220px){header>div{max-width:125px}header small{display:none}header{gap:5px}header button,header select{font-size:11px;padding:4px 6px}}
 @media(max-width:1050px){header strong{font-size:13px}header .ammo-key{display:none}header>div{max-width:100px}header label{font-size:11px}}
 @media(max-width:790px){header>div{display:none}header{justify-content:space-between}header label:not(.bot-label){font-size:0}header #map{max-width:132px}main{padding-inline:max(5px,env(safe-area-inset-left)) max(5px,env(safe-area-inset-right))}}
-@media(max-height:550px){
+@media(max-height:550px),(max-width:550px){
  #overlay{padding:9px}
  #overlay .card{padding:14px 18px;width:376px;border-radius:18px}
  #overlay h1{margin:4px 0;font-size:23px}
@@ -69,7 +69,7 @@ footer{justify-content:center;color:#bcd9ce}
 .damageNumber,#groveSignal{position:absolute;pointer-events:none;z-index:3;font-size:17px;font-weight:900;text-shadow:0 2px 2px #26150c,0 0 4px #53251a;transform:translate(-50%,-100%)}
 #groveSignal{top:15%;left:50%;border-radius:10px;background:#5d311bec;color:#ffefaf;padding:7px 14px;font-size:13px}
 .base-health.underFire{border-color:#faad58;background:#7f3220f2}
-@media(max-height:550px){
+@media(max-height:550px),(max-width:550px){
  #quickKeys{display:none}
  #overlay .card:has(#skillRow:not([hidden])) #message{display:none}
  #groveSignal{font-size:10px;top:21%;padding:4px 8px}
@@ -80,7 +80,7 @@ footer{justify-content:center;color:#bcd9ce}
 #matchTotals strong{display:block;font-size:21px;letter-spacing:-.4px;color:#f6ffd9}
 #matchTotals div:nth-child(2) strong{color:#84f2db}
 #matchTotals+#experimentSetup{margin-top:6px}
-@media(max-height:550px){#matchTotals{margin:6px 0}#matchTotals strong{font-size:16px}}
+@media(max-height:550px),(max-width:550px){#matchTotals{margin:6px 0}#matchTotals strong{font-size:16px}}
 
 #battleStrip,#gunMode,#thumbHint,#thumbGuide{display:none}
 @media(pointer:coarse),(max-width:900px){
@@ -92,7 +92,7 @@ footer{justify-content:center;color:#bcd9ce}
  #overlay #experimentSetup label{margin-block:3px}
  #overlay .card #experimentInfo,#overlay .card #defenseInfo{font-size:11px}
 }
-@media (orientation:landscape) and (pointer:coarse),(orientation:landscape) and (max-width:900px){
+@media (pointer:coarse),(max-width:900px){
  body.driving main{position:fixed;inset:0;max-width:none;width:100%;height:100dvh;padding:0;overflow:hidden}
  body.driving #viewport{position:absolute;inset:0;border-radius:0}
  body.driving header{position:absolute;top:max(5px,env(safe-area-inset-top));left:max(6px,env(safe-area-inset-left));right:max(6px,env(safe-area-inset-right));min-height:0;height:44px;display:flex;justify-content:center;align-items:start;pointer-events:none;z-index:4;background:none}
@@ -114,15 +114,15 @@ footer{justify-content:center;color:#bcd9ce}
  body.driving .outpost-label{font-size:9px;background:#15342cc9}
  .supply-point{padding:3px 5px;font-size:10px}
  #touch{bottom:max(14px,env(safe-area-inset-bottom));left:max(22px,env(safe-area-inset-left));right:max(28px,env(safe-area-inset-right));z-index:4}
- #touch #moveStick{--d:clamp(84px,26vh,122px);width:var(--d);height:var(--d);background:radial-gradient(circle,#17504682,#0a352bb5);border-color:#c8ffe388;box-shadow:inset 0 -4px #061c1966,0 3px 8px #06292447}
+ #touch #moveStick{--d:clamp(84px,26vmin,122px);width:var(--d);height:var(--d);background:radial-gradient(circle,#17504682,#0a352bb5);border-color:#c8ffe388;box-shadow:inset 0 -4px #061c1966,0 3px 8px #06292447}
  #touch #moveKnob{width:42%;height:42%;background:linear-gradient(145deg,#85efca,#289b8b);border:2px solid #cbffe9;box-shadow:0 3px 0 #105a52,0 5px 10px #0e312baa}
  #moveStick .stick-title{display:none}
- #touch .fire-cluster{--gun:clamp(74px,21vh,102px);--rocket:clamp(62px,17vh,84px);width:calc(var(--gun) + var(--rocket) + 12px);height:calc(var(--gun) + 6px)}
+ #touch .fire-cluster{--gun:clamp(74px,21vmin,102px);--rocket:clamp(62px,17vmin,84px);width:calc(var(--gun) + var(--rocket) + 12px);height:calc(var(--gun) + 6px)}
  #touch .fire-cluster :is(#fireButton,#rocketSelect){position:absolute;display:flex;flex-direction:column;justify-content:center;gap:1px;align-items:center;color:white;text-shadow:0 1px 2px #511905;font-size:11px;font-weight:850;letter-spacing:.1px;border-radius:50%;border:2px solid var(--rim);box-shadow:inset 0 -5px #36121c55,inset 0 2px #ffffff3b,0 3px 8px #041f195c;overflow:visible}
  #touch .fire-cluster #fireButton{width:var(--gun);height:var(--gun);right:0;bottom:6px;--rim:#ffd9a1;background:radial-gradient(circle at 40% 20%,#ffb143f2,#ed5935ed 55%,#b52f23ee)}
  #touch .fire-cluster #rocketSelect{width:var(--rocket);height:var(--rocket);left:0;top:auto;bottom:0;right:auto;--rim:#c5fff9;background:radial-gradient(circle at 40% 20%,#1eb6cdf2,#1066a5ed 55%,#0b3968ee)}
  #touch .fire-cluster svg{width:41%;height:41%;filter:drop-shadow(0 2px 1px #091f4066);transform:rotate(32deg);pointer-events:none}
- #touch :is(#fireLabel,#rocketLabel){font-size:clamp(10px,2.6vh,13px);font-weight:850;pointer-events:none}
+ #touch :is(#fireLabel,#rocketLabel){font-size:clamp(10px,2.6vmin,13px);font-weight:850;pointer-events:none}
  #touch .pad-knob{display:none;position:absolute;left:50%;top:50%;border-radius:50%;width:37%;height:37%;background:#fffc;box-shadow:0 2px 5px #0312196b;pointer-events:none;border:2px solid white;transform:translate(-50%,-50%);z-index:1}
  #touch .aiming .pad-knob{display:block}
  #touch .aiming svg{opacity:.35}
@@ -130,13 +130,13 @@ footer{justify-content:center;color:#bcd9ce}
  #touch .fire-cluster .cancelled{filter:grayscale(1)}
  body[data-version="0.1"] #gunMode,body[data-version="0.2"] #gunMode{display:none}
 }
-@media (orientation:landscape) and (max-width:850px){
+@media (orientation:landscape) and (max-width:850px),(orientation:portrait) and (max-height:850px){
  #battleStrip span{display:none}
  #battleStrip strong{font-size:12px}
  header .bot-label{font-size:0}
  header .bot-label::after{content:'Бот';font-size:11px}
 }
-@media (orientation:landscape) and (max-width:690px){
+@media (orientation:landscape) and (max-width:690px),(orientation:portrait) and (max-height:690px){
  #ordersPanel #order0{font-size:10px;padding-inline:4px}
  #battleStrip>div,#battleStrip time{padding:5px 6px 7px}
  #battleStrip strong{font-size:11px}
@@ -167,7 +167,7 @@ footer{justify-content:center;color:#bcd9ce}
 .online #exitRoom{color:#b0c9c0;font-size:13px}
 .online[data-team="0"] #battleStrip .aqua,.online[data-team="1"] #battleStrip .ruby{outline:1.5px solid var(--ink)}
 .online[data-team="1"] :is(#ammo0,#order0){color:#ffbad1;border-color:#fb9bba}
-@media(max-height:550px){
+@media(max-height:550px),(max-width:550px){
  .online:not(.driving) header{display:none}
  .online #overlay .card{width:min(390px,94%);padding:14px 20px 6px}
  .online #overlay #message{font-size:13px}
@@ -175,3 +175,11 @@ footer{justify-content:center;color:#bcd9ce}
  #seats span{padding:8px 0}
  #seats,#invite{margin-bottom:7px}
 }
+
+/* In manual landscape the notch and home indicator are on the sides. */
+body.driving[data-turn] main{padding:0}
+body.driving[data-turn] header{top:5px;left:max(6px,var(--near));right:max(6px,var(--far))}
+body.driving[data-turn] #ordersPanel{top:5px;left:max(6px,var(--near))}
+body.driving[data-turn] #touch{left:max(22px,var(--near));right:max(24px,var(--far));bottom:12px}
+body.driving[data-turn] #groveSignal{top:42px}
+body[data-turn] #overlay{touch-action:auto}
