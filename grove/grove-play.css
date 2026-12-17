@@ -200,9 +200,15 @@ body:not([data-version="0.3"]) #speedOpen{display:none}
 #overlay #speedNote{font-size:13px;color:#bddacf;margin:7px 0 15px}
 #speedPanel label{gap:8px;display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:650}
 #speedPanel output{color:var(--lime);font-weight:850;font-size:17px;font-variant-numeric:tabular-nums}
-#speedPanel input{appearance:none;-webkit-appearance:none;display:block;width:100%;margin:0 0 5px;height:44px;touch-action:none;cursor:pointer;background:linear-gradient(to right,var(--lime) var(--fill),#416359 var(--fill)) no-repeat center/100% 6px}
+#speedPanel input[type=range]{appearance:none;-webkit-appearance:none;display:block;width:100%;margin:0 0 5px;height:44px;touch-action:none;cursor:pointer;background:linear-gradient(to right,var(--lime) var(--fill),#416359 var(--fill)) no-repeat center/100% 6px}
 #speedPanel input::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:25px;height:25px;border-radius:50%;border:3px solid #eaffd1;background:#a9e854;box-shadow:0 2px 6px #06180f99}
 #speedPanel input::-moz-range-thumb{width:20px;height:20px;border-radius:50%;border:3px solid #eaffd1;background:#a9e854}
+#speedPanel .settings-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#speedPanel .rank-option{font-size:14px;min-height:36px;cursor:pointer}
+#speedPanel #progression{appearance:none;-webkit-appearance:none;cursor:pointer;margin:0;width:44px;height:26px;border-radius:15px;background:#496761;flex:none;box-shadow:inset 0 2px 4px #0115}
+#progression:before{content:"";display:block;background:white;width:20px;height:20px;margin:3px;border-radius:50%;box-shadow:0 2px 4px #0004}
+#speedPanel #progression:checked{background:var(--lime)}
+#progression:checked:before{transform:translateX(18px);background:#163e35}
 #speedPanel input:disabled{opacity:.7;cursor:default}
 .speedActions{display:flex;gap:10px;margin-top:6px}
 .speedActions button{flex:1;min-height:46px;font-size:15px;font-weight:750}
@@ -211,7 +217,7 @@ body:not([data-version="0.3"]) #speedOpen{display:none}
  #overlay #speedPanel{padding:13px 18px}
  #overlay #speedNote{margin:5px 0 8px;font-size:12px}
  #speedTitle{font-size:20px}
- #speedPanel input{height:38px;margin:0}
+ #speedPanel input[type=range]{height:34px;margin:0}
  #speedRow .eyebrow{letter-spacing:1.1px;font-size:10px}
  #speedOpen{padding-inline:10px}
  #overlay:has(#speedPanel:not([hidden])){padding:5px max(10px,env(safe-area-inset-left))}
@@ -220,7 +226,7 @@ body:not([data-version="0.3"]) #speedOpen{display:none}
 @media(max-height:360px) and (orientation:landscape){
  #overlay #speedPanel{padding:9px 16px;width:min(480px,100%)}
  #speedPanel label{font-size:14px}
- #speedPanel input{height:32px}
+ #speedPanel input[type=range]{height:32px}
  #overlay #speedNote{margin:3px 0 5px}
  .speedActions{margin-top:2px}
 }

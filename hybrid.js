@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.js';
-import {createMatch,handlingLimits,applyHandling,weaponCooldown,start,setPaused,step,trajectory,projectilePose,VERSIONS,availableWeapons} from './hybrid-state.mjs?v=grove-15';
+import {createMatch,tankLevel,RANKS,handlingLimits,applyHandling,weaponCooldown,start,setPaused,step,trajectory,projectilePose,VERSIONS,availableWeapons} from './hybrid-state.mjs?v=grove-16';
 import {BUILD_ID,DEFENSE,PROFILES,ARMOR,MAPS,mapRoad,supplyForecast,parseSeed} from './hybrid-experiments.mjs?v=20261008-t040-1';
 import {createRun,recordStep,recordEvent,finishRun,createStore} from './hybrid-session.mjs?v=20261008-t040-1';
 const $=id=>document.getElementById(id),viewport=$('viewport');
@@ -35,7 +35,7 @@ const defaultAim=50;
 let aimSensitivity=defaultAim,quality='native';
 try{
  const local=JSON.parse(localStorage.getItem(deviceKey));
- if(local?.aim>=20&&local.aim<=100&&Number.isFinite(local.aim))aimSensitivity=local.aim;
+ if(local?.aim>=5&&local.aim<=100&&Number.isFinite(local.aim))aimSensitivity=local.aim;
  if(['native','4k','eco'].includes(local?.quality))quality=local.quality;
 }catch{}
 let keys=new Set(),pointers=new Map(),tapUntil=new Map(),released=new Set(),pendingFire=false,fireGesture=null,stickGesture=null,stick={x:0,z:0},stickAim=null,aimPoint=null,accumulator=0,last=performance.now(),muted=true,soundChosen=false,audio,notice='',noticeUntil=0,endReveal=0;
@@ -342,9 +342,27 @@ function moveJoystick(e){
  const strength=d<7?0:Math.min(1,(d-7)/(radius-7));stick.x=d?dx/d*strength:0;stick.z=d?dy/d*strength:0;
  const scale=d?Math.min(radius,d)/d:0;$('moveKnob').style.transform=`translate(calc(-50% + ${dx*scale}px),calc(-50% + ${dy*scale}px))`;
 }
-moveStick.addEventListener('pointerdown',e=>{e.preventDefault();if(!validGesture(e)||stickGesture)return;const r=moveStick.getBoundingClientRect();stickGesture={id:e.pointerId,...gamePoint(r.left+r.width/2,r.top+r.height/2)};moveStick.setPointerCapture(e.pointerId);moveJoystick(e);});
-moveStick.addEventListener('pointermove',e=>{e.preventDefault();moveJoystick(e);});
-for(const event of ['pointerup','pointercancel','lostpointercapture'])moveStick.addEventListener(event,e=>{e.preventDefault();if(stickGesture?.id===e.pointerId){stickGesture=null;stick.x=stick.z=0;$('moveKnob').style.transform='translate(-50%,-50%)';}});
+function endDrive(){
+ const g=stickGesture;
+ stickGesture=null;stick.x=stick.z=0;
+ $('moveKnob').style.transform='translate(-50%,-50%)';
+ if(g&&moveStick.hasPointerCapture(g.id))moveStick.releasePointerCapture(g.id);
+}
+moveStick.addEventListener('pointerdown',e=>{
+ e.preventDefault();if(!validGesture(e))return;
+ if(stickGesture)endDrive();
+ const r=moveStick.getBoundingClientRect();
+ stickGesture={id:e.pointerId,touch:e.pointerType==='touch',...gamePoint(r.left+r.width/2,r.top+r.height/2)};
+ try{moveStick.setPointerCapture(e.pointerId);}catch{/* Window listeners still own this pointer. */}
+ moveJoystick(e);
+});
+window.addEventListener('pointermove',e=>{
+ if(stickGesture?.id!==e.pointerId)return;
+ if(e.cancelable)e.preventDefault();moveJoystick(e);
+},true);
+for(const event of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(event,e=>{
+ if(stickGesture?.id===e.pointerId)endDrive();
+},true);
 const handLayout=matchMedia('(pointer:coarse), (max-width:900px)');
 const twin=()=>useGrove&&handLayout.matches;
 const rocketPad=$('rocketSelect');
@@ -363,11 +381,12 @@ function manualDirection(dx,dy){
  return Math.atan2(dx,dy/vertical);
 }
 // Limit fine corrections in real time, independent of pointer-event frequency.
-// A long drag still gives a fast turn. Wrap at ±π to follow the shorter path.
+// Even a full thumb sweep respects the slider. Wrap at ±π along the shorter arc.
 function smoothGunAim(dt){
  const g=fireGesture;
  if(!g?.target||g.cancel)return;
- const {aim,range,softness}=g.target;
+ const {aim,range}=g.target;
+ const softness=1-aimSensitivity/200;
  const delta=aim-g.bearing;
  const angle=Math.atan2(Math.sin(delta),Math.cos(delta));
  const limit=dt*2.1*(1-softness)/softness;
@@ -384,8 +403,7 @@ function aimJoystick(e){
   if(g.cancel){g.target=null;g.knob.style.transform='translate(-50%,-50%)';return;}
  }
  const gun=g.twin&&g.pad===fireButton;
- const softness=gun?1-aimSensitivity/100:0;
- if(d<9+10*softness){
+ if(d<(gun?12:9)){
   if(gun&&g.target){g.target=null;stickAim={aim:myTank().turret,range:myTank().range};}
   return;
  }
@@ -394,10 +412,9 @@ function aimJoystick(e){
  const gameHeight=viewport.clientHeight;
  const range=g.twin?2+6*Math.min(1,(d-9)/Math.max(37,Math.min(65,gameHeight*.14,dy>0?gameHeight-g.y-14:65))):2+6*Math.min(1,d/90);
  aimPoint=null;
- const damping=softness*Math.min(1,Math.max(0,(50-d)/25));
- if(damping>.001){
+ if(gun){
   if(!g.target)g.bearing=myTank().turret;
-  g.target={aim,range,softness:damping};
+  g.target={aim,range};
   stickAim={aim:g.bearing,range};
  }else{
   g.target=null;stickAim={aim,range};
@@ -418,28 +435,51 @@ for(const pad of [fireButton,rocketPad]){
  pad.addEventListener('pointerdown',e=>{
   if(pad===rocketPad&&(!twin()||myTank().rocketCooldown>0))return;
   e.preventDefault();
-  if(!validGesture(e)||fireGesture||myTank().hp<=0)return;
+  if(!validGesture(e)||myTank().hp<=0)return;
+  // A fresh weapon press always supersedes an interrupted gesture.
+  if(fireGesture)endPad();
   const touch=twin();
   if(touch){prepareShot(pad);aimPoint=null;}
-  fireGesture={id:e.pointerId,...gamePoint(e.clientX,e.clientY),pad,twin:touch,weapon:myTank().shell,knob:touch?pad.querySelector('.pad-knob,#fireKnob'):$('fireKnob'),
+  fireGesture={id:e.pointerId,touch:e.pointerType==='touch',...gamePoint(e.clientX,e.clientY),pad,twin:touch,weapon:myTank().shell,knob:touch?pad.querySelector('.pad-knob,#fireKnob'):$('fireKnob'),
    started:performance.now(),repeat:touch&&pad===fireButton&&$('gunStyle')?.value==='hold'};
   if(touch)pad.classList.add('aiming');
-  pad.setPointerCapture(e.pointerId);
+  try{pad.setPointerCapture(e.pointerId);}catch{/* Window listeners still own this pointer. */}
  });
- pad.addEventListener('pointermove',e=>{if(fireGesture?.id===e.pointerId){e.preventDefault();aimJoystick(e);}});
- pad.addEventListener('pointerup',e=>{
+}
+function endPad(released=false){
+ const g=fireGesture;
+ fireGesture=null;centerPad();
+ if(g?.twin&&(!released||g.cancel))stickAim=null;
+ if(g?.pad.hasPointerCapture(g.id))g.pad.releasePointerCapture(g.id);
+}
+// Releases may be retargeted to the canvas or browser chrome on mobile.
+window.addEventListener('pointermove',e=>{
+ if(fireGesture?.id!==e.pointerId)return;
+ if(!e.buttons&&e.pointerType==='mouse'){endPad();return;}
+ if(e.cancelable)e.preventDefault();
+ aimJoystick(e);
+},true);
+window.addEventListener('pointerup',e=>{
   const g=fireGesture;
   if(g?.id!==e.pointerId)return;
-  e.preventDefault();aimJoystick(e);fireGesture=null;centerPad();
+  if(e.cancelable)e.preventDefault();aimJoystick(e);endPad(true);
   if(!g.cancel&&!g.repeating&&match.status==='playing'&&!waitingForTurn()&&myTank().hp>0){
    if(g.twin)padShot=g.weapon;
    pendingFire=true;
   }
- });
- for(const event of ['pointercancel','lostpointercapture'])pad.addEventListener(event,e=>{
-  if(fireGesture?.id===e.pointerId){fireGesture=null;centerPad();}
- });
-}
+},true);
+for(const event of ['pointercancel','lostpointercapture'])window.addEventListener(event,e=>{
+ if(fireGesture?.id===e.pointerId)endPad();
+},true);
+for(const event of ['touchend','touchcancel'])window.addEventListener(event,e=>{
+ const g=fireGesture,drive=stickGesture,live=Array.from(e.touches);
+ // Let pointerup finish first. Never reset the other thumb on release.
+ if(g?.touch&&!live.some(t=>g.pad.contains(t.target)))
+  setTimeout(()=>{if(g===fireGesture)endPad();},0);
+ if(drive?.touch&&!live.some(t=>moveStick.contains(t.target)))
+  setTimeout(()=>{if(drive===stickGesture)endDrive();},0);
+},{capture:true,passive:true});
+window.addEventListener('pagehide',clearInput);
 for(const event of ['selectstart','contextmenu','dragstart'])document.addEventListener(event,e=>{if(e.target.closest?.('main,#rotate')&&!e.target.closest?.('textarea,input'))e.preventDefault();});
 $('arc').addEventListener('click',()=>{if(match.status==='playing')toggle(0,'arc');});
 $('shell').addEventListener('click',()=>{if(match.status!=='playing')return;const u=myTank();u.shell=u.shell==='direct'&&u.ammo.rapid>0?'rapid':'direct';fireGesture=null;pendingFire=false;$('fireKnob').style.transform='translate(-50%,-50%)';});
@@ -548,18 +588,23 @@ renderer.domElement.addEventListener('pointermove',e=>{if(match.status==='playin
 function inputs(){for(const code of released)if(performance.now()>=(tapUntil.get(code)||0)){keys.delete(code);released.delete(code);tapUntil.delete(code);}const result=Object.fromEntries((online?maps.slice(0,1):maps).map((map,team)=>{
  const active=a=>keys.has(map[a]);
  const u=online?myTank():match.units.find(u=>u.team===team&&u.kind==='tank');
- if(team===0&&fireGesture?.twin&&u.hp<=0){fireGesture=null;centerPad();}
+ if(team===0&&fireGesture?.twin&&u.hp<=0)endPad();
  const repeating=team===0&&fireGesture?.repeat&&!fireGesture.cancel&&performance.now()-fireGesture.started>=220;
  if(repeating){fireGesture.repeating=true;prepareShot(fireButton);}
  // Preserve the trajectory shown while aiming, even if ammo was picked up mid-drag.
  const primary=team===0&&active('fire');
  const queued=team===0&&padShot;
  if(queued){u.shell=queued;u.high=true;padShot=null;}
- else if(primary)prepareShot(fireButton);
+ else if(primary||(team===0&&twin()&&fireGesture?.pad!==rocketPad))prepareShot(fireButton);
  const c={x:Number(active('right'))-Number(active('left'))+(team===0?stick.x:0),z:Number(active('down'))-Number(active('up'))+(team===0?stick.z:0),fire:repeating||active('fire')||(team===0&&(pendingFire||mouseFire!==null)),turn:Number(active('aimRight'))-Number(active('aimLeft')),rangeDelta:Number(active('far'))-Number(active('near'))};
  if(team===0&&(twin()||primary||queued))c.manualPads=true;
  if(team===0&&stickAim&&!c.turn)Object.assign(c,stickAim);
- else if(team===0&&aimPoint&&!c.turn){c.aim=Math.atan2(aimPoint.x-u.x,aimPoint.z-u.z);c.range=Math.hypot(aimPoint.x-u.x,aimPoint.z-u.z);}return [team,c];
+ else if(team===0&&aimPoint&&!c.turn){c.aim=Math.atan2(aimPoint.x-u.x,aimPoint.z-u.z);c.range=Math.hypot(aimPoint.x-u.x,aimPoint.z-u.z);}
+ else if(team===0&&twin()&&!fireGesture&&!queued&&!c.turn&&Math.hypot(stick.x,stick.z)>.1)c.aim=Math.atan2(stick.x,stick.z);
+ // The launch direction belongs only to this command. The projectile now
+ // travels on its own, leaving the other thumb and the gun free.
+ if(team===0&&twin()&&(queued==='arc'||queued==='rocket')&&!fireGesture)stickAim=null;
+ return [team,c];
 }));for(const team of [0,1])if(pendingOrders[team])result[team].order=pendingOrders[team];pendingOrders={};pendingFire=false;return result;}
 function resize(){
  dirty=true;
@@ -595,9 +640,9 @@ function visual(dt,events=[]){
   for(const v of wallViews.values())v.visible=false;
   for(const w of match.walls)wallViews.get(w.id).visible=w.hp>0;
  }
- const lootColors={rocket:0xffb442,rapid:0xbd8aff,repair:0x89f599},lootIds=new Set(match.pickups.map(p=>p.id));
+ const lootColors={star:0xffc339,rocket:0xffb442,rapid:0xbd8aff,repair:0x89f599},lootIds=new Set(match.pickups.map(p=>p.id));
  for(const [id,v] of pickupViews)if(!lootIds.has(id)){scene.remove(v);pickupViews.delete(id);}
- for(const p of match.pickups){let v=pickupViews.get(p.id);if(!v){if(art)v=art.supplyModel(p.type);else{v=new THREE.Group();mesh(v,hullGeo,lootColors[p.type],0,.25,0,.48,.42,.48);if(p.type==='repair'){box(v,0xffffff,0,.47,0,.32,.025,.09);box(v,0xffffff,0,.48,0,.09,.025,.32);}else{const o=mesh(v,wheelGeo,0xffffff,0,.48,0,.055,.33,.055);o.rotation.z=Math.PI/2;}}scene.add(v);pickupViews.set(p.id,v);}v.position.set(p.x,.05+Math.sin(match.time*3)*.06,p.z);v.rotation.y=match.time*.8;}
+ for(const p of match.pickups){let v=pickupViews.get(p.id);if(!v){if(art)v=art.supplyModel(p.type);else{v=new THREE.Group();mesh(v,hullGeo,lootColors[p.type],0,.25,0,.48,.42,.48);if(p.type==='repair'){box(v,0xffffff,0,.47,0,.32,.025,.09);box(v,0xffffff,0,.48,0,.09,.025,.32);}else{const o=mesh(v,wheelGeo,0xffffff,0,.48,0,.055,.33,.055);o.rotation.z=Math.PI/2;}}scene.add(v);pickupViews.set(p.id,v);}v.position.set(p.x,.05+Math.sin(match.time*3)*.06,p.z);v.rotation.y=p.type==='star'?Math.sin(match.time*2)*.18:match.time*.8;}
  for(const u of match.units){const v=unitViews.get(u.id);v.root.visible=u.hp>0;v.root.position.set(u.x,0,u.z);v.body.rotation.y=u.yaw;v.turret.rotation.y=u.turret;v.hp.scale.x=.7*u.hp/u.maxHP;v.hp.position.x=-(.7-v.hp.scale.x)/2;v.halo.visible=u.kind==='tank'&&u.shield>0;
   v.front.visible=!!u.armor&&u.hp>0;v.front.rotation.y=u.yaw;if(u.armor){v.sector.material.color.set(u.armor.charges?0xb4f994:0xff8862);v.sector.material.opacity=u.armor.charges?.42:.16;}v.charges.forEach((pip,i)=>{pip.visible=!!u.armor&&u.hp>0;if(u.armor)pip.material.color.set(i<u.armor.charges?0xe5ffd5:0x70463d);});
   if(art)continue;
@@ -630,7 +675,8 @@ function visual(dt,events=[]){
  animateRocketTrail(dt);animateBaseFX(dt);
  const tanks=[0,1].map(team=>match.units.find(u=>u.team===team&&u.kind==='tank'));
  updateSight(tanks[myTeam()]);
- const describe=(team)=>{const u=tanks[team],mins=match.units.filter(v=>v.team===team&&v.kind==='minion'&&v.hp>0).length;return `БАЗА ${match.bases[team].hp}/${match.cfg.baseHP} · ТАНК ${u.hp>0?u.hp+'♥':Math.max(0,u.respawn).toFixed(1)+'с'} · МИНЬОНЫ ${mins}/${match.cfg.minions}${match.outposts?'\n'+(match.bases[team].protected?'Защита: 2 ДОТа':'База открыта · '+match.outposts.filter(t=>t.team===team&&t.hp>0).length+' ДОТ'):''}${u.armor?'\nБРОНЯ '+u.armor.charges+'/2'+(u.armor.charges<2?' · '+Math.max(0,ARMOR.rechargeSeconds-(match.time-u.armor.lastHit)).toFixed(1)+'с / '+Math.max(0,ARMOR.rechargeDistance-u.armor.moved).toFixed(1)+'м':''):''}`;};
+ const describe=(team)=>{const u=tanks[team],mins=match.units.filter(v=>v.team===team&&v.kind==='minion'&&v.hp>0).length;const level=tankLevel(u),rank=match.cfg.progression?RANKS[level-1].name+' ★ '+u.xp+'/'+(RANKS[level]?.xp??7)+'\n':'';
+ return rank+`БАЗА ${match.bases[team].hp}/${match.cfg.baseHP} · ТАНК ${u.hp>0?u.hp+'♥':Math.max(0,u.respawn).toFixed(1)+'с'} · МИНЬОНЫ ${mins}/${match.cfg.minions}${match.outposts?'\n'+(match.bases[team].protected?'Защита: 2 ДОТа':'База открыта · '+match.outposts.filter(t=>t.team===team&&t.hp>0).length+' ДОТ'):''}${u.armor?'\nБРОНЯ '+u.armor.charges+'/2'+(u.armor.charges<2?' · '+Math.max(0,ARMOR.rechargeSeconds-(match.time-u.armor.lastHit)).toFixed(1)+'с / '+Math.max(0,ARMOR.rechargeDistance-u.armor.moved).toFixed(1)+'м':''):''}`;};
  $('blueScore').textContent=describe(0);$('pinkScore').textContent=describe(1);
  $('status').textContent=match.status==='playing'?`v${match.version} · ${Math.floor(match.time)}с`:match.status==='finished'?'БАЗА РАЗРУШЕНА':'ЛОКАЛЬНЫЙ БОЙ';
  $('rules').textContent=`v${match.version} · ${match.experiment!=='legacy'?PROFILES[match.experiment].label+' · '+(MAPS[match.map]?.label||'Два пути'):match.map==='grove'?'Солнечная роща':match.map==='maze'?'Лабиринт':'Полосы'} · ${online?(myTeam()?'Ты за Рубин':'Ты за Бирюзу'):match.bot?'Бирюзовый vs AI':'Два человека / одна клавиатура'}`;
@@ -674,7 +720,7 @@ function visual(dt,events=[]){
   $('order0').setAttribute('aria-label',myTeam()?'Маршрут Рубина':'Маршрут Бирюзы');
  }
  $('stats').textContent=`${renderer.info.render.calls} calls · ${renderer.info.render.triangles} triangles`;
- viewport.dataset.snapshot=JSON.stringify({version:match.version,experiment:match.experiment,teamOrders:match.teamOrders,map:match.map,status:match.status,time:match.time,winner:match.winner,bases:match.bases.map(b=>b.hp),baseShields:match.bases.map(b=>!!b.protected),outposts:match.outposts,units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,ammo:u.ammo,cooldown:u.cooldown,rocketCooldown:u.rocketCooldown,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries});
+ viewport.dataset.snapshot=JSON.stringify({version:match.version,experiment:match.experiment,teamOrders:match.teamOrders,map:match.map,status:match.status,time:match.time,winner:match.winner,bases:match.bases.map(b=>b.hp),baseShields:match.bases.map(b=>!!b.protected),outposts:match.outposts,units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,xp:u.xp,level:tankLevel(u),ammo:u.ammo,cooldown:u.cooldown,rocketCooldown:u.rocketCooldown,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries});
 }
 function finalize(reason){if(run&&!run.finishReason){finishRun(run,match,reason);runStore.put(run);}}
 function queueOrder(team){if(online)team=0;if(!['orders','combined'].includes(match.experiment)||match.status!=='playing'||(match.bot&&team===1))return;const choices=['split','up','down'],current=pendingOrders[team]||match.teamOrders[online?myTeam():team];pendingOrders[team]=choices[(choices.indexOf(current)+1)%3];if(fireGesture){fireGesture=null;centerPad();} }
@@ -736,6 +782,7 @@ function showHandling(keepDevice=false){
   const input=settingInput(key);
   input.disabled=locked;input.value=handling[key];input.oninput();
  }
+ $('progression').disabled=locked;$('progression').checked=!!handling.progression;
  if(!keepDevice){
   $('aimSensitivity').value=aimSensitivity;$('aimSensitivity').oninput();
   $('displayQuality').value=quality;
@@ -757,7 +804,8 @@ function setupHandling(){
  const panel=document.createElement('section');
  panel.hidden=true;panel.id='speedPanel';panel.className='card';
  panel.setAttribute('aria-labelledby','speedTitle');
- panel.innerHTML=`<h2 id="speedTitle">Настройки танка</h2>
+ panel.innerHTML=`<div class="settings-head"><h2 id="speedTitle">Настройки танка</h2>
+ <label class="rank-option" for="progression">Прокачка <input type="checkbox" role="switch" id="progression"></label></div>
  <p id="speedNote"></p>
  <div class="tank-settings">
  <div>
@@ -775,7 +823,7 @@ function setupHandling(){
  <input id="shellDamage" type="range">
  <div class="touch-aim">
  <label for="aimSensitivity">Чувствительность пушки <output id="aimValue" for="aimSensitivity"></output></label>
- <input id="aimSensitivity" type="range" min="20" max="100" step="5">
+ <input id="aimSensitivity" type="range" min="5" max="100" step="5">
  </div>
  </div>
  </div>
@@ -789,11 +837,17 @@ function setupHandling(){
  <div class="speedActions"><button id="speedReset">Сбросить</button><button id="speedDone">Готово</button></div>
  </div>`;
  overlay.append(panel);
+ const guide=document.createElement('p');
+ guide.textContent='Прокачка за бой. Миньон даёт 1 очко, звезда и танк соперника — 2, ДОТ — 3. Ветеран (3) стреляет более быстрыми снарядами. Гвардеец (7) выпускает два подряд и быстрее ломает кирпичи. При гибели теряешь ступень. Отключение прокачки обнуляет опыт обоих танков.';
+ $('instructions').append(guide);
+ $('progression').onchange=()=>{
+  $('speedNote').textContent=$('progression').checked?'Уровни за 3 и 7 очков. Звезда и танк дают 2, миньон 1, ДОТ 3.':'Оба танка останутся базовыми. Накопленный опыт сбросится.';
+ };
  const aim=$('aimSensitivity');
  aim.oninput=()=>{
   const text=aim.value+'%';
   $('aimValue').value=text;aim.setAttribute('aria-valuetext',text);
-  aim.style.setProperty('--fill',100*(aim.valueAsNumber-20)/80+'%');
+  aim.style.setProperty('--fill',100*(aim.valueAsNumber-5)/95+'%');
  };
  for(const key of Object.keys(handlingLimits)){
   const input=settingInput(key),{min,max,step}=handlingLimits[key];
@@ -806,6 +860,7 @@ function setupHandling(){
   };
  }
  $('speedReset').onclick=()=>{
+  $('progression').checked=true;
   aim.value=defaultAim;aim.oninput();$('displayQuality').value='native';
   for(const key of Object.keys(handlingLimits)){
    const input=settingInput(key);input.value=handlingLimits[key].initial;input.oninput();
@@ -821,7 +876,8 @@ function setupHandling(){
   if(!$('moveSpeed').disabled&&(!online||room&&!room.guest&&!room.ready)){
    const settings=Object.keys(handlingLimits);
    const values=Object.fromEntries(settings.map(key=>[key,settingInput(key).valueAsNumber]));
-   if(settings.some(key=>values[key]!==handling[key])){
+   values.progression=Number($('progression').checked);
+   if(Object.keys(values).some(key=>values[key]!==handling[key])){
     handling=applyHandling(match,values);
     if(run)recordEvent(run,{type:'handling',...handling},match.time);
     try{localStorage.setItem(handlingKey,JSON.stringify(handling));}catch{}
@@ -835,7 +891,7 @@ async function connectRoom(){
  $('play').disabled=true;
  $('title').textContent='Подключение…';$('message').textContent='';$('play').textContent='Соединяемся…';
  try{
-  const {openRoom}=await import('./pvp-room.mjs?v=7');
+  const {openRoom}=await import('./pvp-room.mjs?v=8');
   room=await openRoom({
    game:()=>match,handling:()=>handling,setHandling:setRoomHandling,portrait:()=>waitingForTurn(),
    unlock(){
@@ -866,7 +922,7 @@ if(useGrove){
  document.querySelector('main').inert=true;
  $('play').disabled=true;
  $('title').textContent='Загружаем карту…';
- import('./grove/grove-play.mjs?v=20')
+ import('./grove/grove-play.mjs?v=21')
  .then(module=>module.mount({scene,scenery,renderer,sun,match,unitViews,baseViews,mapRoad,camera,outpostViews,rocketLabel}))
  .then(result=>{
   art=result;viewport.dataset.tank='grove';$('difficulty').value=match.cfg.difficulty||difficulty;$('difficulty').addEventListener('change',()=>reset('variant_change'));$('map').value=match.map;
@@ -883,7 +939,7 @@ if(useGrove){
   $('message').textContent='Обнови страницу. Если ошибка повторится, открой обычную тестовую версию.';
  });
 }else begin();
-Object.defineProperty(window,'hybrid',{get:()=>({handling:{...handling},difficulty:match.cfg.difficulty,version:match.version,map:match.map,status:match.status,time:match.time,winner:match.winner,bot:match.bot,bases:match.bases.map(b=>({team:b.team,hp:b.hp})),units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,ammo:u.ammo,cooldown:u.cooldown,rocketCooldown:u.rocketCooldown,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles})});
+Object.defineProperty(window,'hybrid',{get:()=>({handling:{...handling},difficulty:match.cfg.difficulty,version:match.version,map:match.map,status:match.status,time:match.time,winner:match.winner,bot:match.bot,bases:match.bases.map(b=>({team:b.team,hp:b.hp})),units:match.units.map(u=>({id:u.id,x:u.x,z:u.z,yaw:u.yaw,armor:u.armor,hp:u.hp,respawn:u.respawn,vx:u.vx,vz:u.vz,turret:u.turret,range:u.range,high:u.high,shell:u.shell,xp:u.xp,level:tankLevel(u),ammo:u.ammo,cooldown:u.cooldown,rocketCooldown:u.rocketCooldown,intent:u.intent,turns:u.turns,lane:u.assignedLane,stage:u.stage})),pickups:match.pickups,supply:supplyForecast(match),walls:match.walls.filter(w=>Number.isFinite(w.hp)).map(w=>({id:w.id,hp:w.hp})),shots:match.shots.map(s=>({x:s.x,z:s.z,y:s.y,ballistic:s.ballistic,owner:s.owner,weapon:s.weapon,remainingRange:s.remainingRange})),trailPuffs:smokeTrail.count,baseFX:baseViews.map(v=>v.fx.age),geometries:renderer.info.memory.geometries,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles})});
 function frame(now){
  const dt=Math.min((now-last)/1000,.1);last=now;let events=[];
  if(art&&!dirty&&match.status!=='playing'&&endReveal<=0){requestAnimationFrame(frame);return;}

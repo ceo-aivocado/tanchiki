@@ -1,4 +1,4 @@
-import {projectilePose,usesLauncher,weaponCooldown} from '../hybrid-state.mjs?v=grove-15'
+import {tankLevel,RANKS,projectilePose,usesLauncher,weaponCooldown} from '../hybrid-state.mjs?v=grove-16'
 import * as T from '../vendor/three.module.js'
 import {landscape,loadArt,enamel,projectileModel,surfaceFinish} from './grove-land.mjs?v=11'
 
@@ -35,7 +35,9 @@ function compactScore(){
    const alive=m.units.filter(u=>u.team===i&&u.kind==='minion'&&u.hp>0).length
    const life=tank.hp>0?tank.hp+' ♥':Math.max(1,Math.ceil(tank.respawn))+' с'
    const armor=tank.armor?' · ◈ '+tank.armor.charges:''
-   set(top,life+'  ·  База '+base.hp+armor)
+   const level=tankLevel(tank)
+   const xp=m.cfg.progression?'★'+level+(tank===p&&level<3?' '+tank.xp+'/'+RANKS[level].xp:'')+' · ':''
+   set(top,xp+life+'  ·  База '+base.hp+armor)
    set(bottom,'Отряд '+alive+'/'+m.cfg.minions+(base.protected?'  ·  Щит':''))
    side.style.setProperty('--base',100*base.hp/m.cfg.baseHP+'%')
    side.classList.toggle('danger',m.time<attacked[i])
@@ -56,7 +58,7 @@ function thumbControls(){
  $('skillRow').after(mode)
  const tip=document.createElement('p')
  tip.id='thumbGuide'
- tip.textContent='Слева двигай танк. Тап по полю задаёт направление один раз. Справа потяни пушку или ракету для наведения. Чем дальше тянешь ракету, тем дальше она летит. Верни палец к центру для отмены. Быстрый тап стреляет по направлению ствола. Пушка и ракета перезаряжаются отдельно. Короткие движения помогают прицелиться точнее, длинные — быстро развернуть башню.'
+ tip.textContent='Слева двигай танк. Тап по полю задаёт направление один раз. Справа потяни пушку или ракету для наведения. Чем дальше тянешь ракету, тем дальше она летит. Верни палец к центру для отмены. Быстрый тап стреляет по направлению ствола. Пушка и ракета перезаряжаются отдельно. Чувствительность пушки настраивается отдельно от поворота башни.'
  $('instructions').prepend(tip)
  const note=document.createElement('div')
  note.id='thumbHint'
@@ -70,7 +72,7 @@ function thumbControls(){
 function interfaceSetup(controls){
  document.title='Танчики · Солнечная роща'
  const css=document.createElement('link')
- css.rel='stylesheet';css.href=new URL('grove-play.css?v=10',import.meta.url).href
+ css.rel='stylesheet';css.href=new URL('grove-play.css?v=11',import.meta.url).href
  document.head.append(css)
  document.querySelector('header strong').textContent='ТАНЧИКИ'
  $('map').prepend(new Option('Солнечная роща','grove'))
@@ -195,6 +197,7 @@ function equip(units,views,file,terrain){
    if(!group.children.length)throw Error('Не найдена часть модели '+part)
    ;(part==='lower'?v.body:v.turret).add(group)
   }
+  if(u.kind==='tank')installRanks(v,u.team,terrain)
  }
 }
 // Keep the rotating assembly separate. Static fittings are baked into a
@@ -266,6 +269,101 @@ function foundry(key,design){
  const obj=new T.Mesh(g,m);obj.name=key;obj.castShadow=obj.receiveShadow=true
  tooling.set(key,obj)
  return obj.clone()
+}
+// Armoured fittings stay in the local coordinates of the chassis or turret.
+// Leave the original vehicle's open bore and tread surfaces exposed.
+function starShape(r){
+ return Array.from({length:10},(_,i)=>{
+  const a=i*Math.PI/5,d=i%2?r*.49:r
+  return [Math.sin(a)*d,Math.cos(a)*d]
+ })
+}
+function rankGear(team,level,terrain){
+ const heavy=level===3,[hue,light,deep]=livery(team)
+ const chassis=foundry('rank-hull-'+team+'-'+level,({block:B,drum:D})=>{
+  for(const side of [-1,1]){
+   const x=side*(heavy?.341:.32)
+   // Slotted, segmented side skirts with a small exposed strip of tread.
+   B(deep,x,.315,-.008,heavy?.163:.13,.114,.734,.12)
+   const n=heavy?4:3
+   for(let i=0;i<n;i++){
+    const z=-.35+(i+.5)*.70/n
+    B(hue,x,.38,z,heavy?.17:.133,.085,.70/n-.009,.14,0,.008)
+    B(light,x+side*.054,.423,z,.014,.008,.70/n-.05,.15)
+    D(i===0?brass:rivet,x-side*.029,.425,z-.043,.014,.009,.014,0,0,6)
+   }
+   B(heavy?brass:ivory,x,.425,.26,heavy?.15:.12,.012,.043,.05)
+   if(heavy){
+    B(boot,side*.185,.371,-.371,.165,.148,.152,.16)
+    for(let j=0;j<3;j++)B(gunmetal,side*.185,.454,-.42+j*.044,.126,.026,.019)
+    B(deep,side*.165,.234,.419,.345,.18,.104,.15,side*.14,.013,-.18)
+    B(rivet,side*.169,.311,.45,.311,.029,.046,.08,side*.14)
+   }
+   B(black,side*.235,.361,.375,.102,.071,.05)
+   B(amber,side*.235,.374,.401,.071,.037,.017)
+  }
+ })
+ const turret=foundry('rank-turret-'+team+'-'+level,({add,block:B,drum:D,plate})=>{
+  for(const side of [-1,1]){
+   const x=side*(heavy?.212:.19)
+   // Angular cheek armour and inset inspection covers.
+   B(deep,x,.472,.002,heavy?.166:.116,.162,.391,.21,side*-.055,.015)
+   B(hue,x,.544,.023,heavy?.16:.111,.102,.35,.19,side*-.07,.012)
+   B(light,x,.59,.03,heavy?.12:.075,.019,.252,.17)
+   B(heavy?brass:ivory,x,.603,.087,heavy?.115:.071,.012,.044)
+   if(heavy)B(brass,x,.604,.026,.11,.012,.025)
+   B(boot,side*.119,.504,-.223,.17,.134,.141,.18)
+   B(gunmetal,side*.119,.574,-.223,.145,.026,.121,.13)
+   for(let j=0;j<3;j++)B(black,side*.119,.588,-.262+j*.035,.114,.012,.018)
+   if(heavy){
+    B(hue,side*.101,.491,.188,.126,.157,.191,.21,side*.21,.018)
+    D(rivet,side*.107,.573,.196,.022,.012,.022,0,0,8)
+   }
+  }
+  // A single stepped cannon, with a recessed dark opening in the muzzle brake.
+  const band=(c,z,r,l)=>D(c,0,.46,z,r,l,r,Math.PI/2,0,16)
+  band(gunmetal,.274,heavy?.109:.087,.111)
+  band(hue,.361,heavy?.091:.069,.126)
+  band(heavy?brass:ivory,.409,heavy?.093:.072,.028)
+  band(gunmetal,.476,heavy?.078:.059,.103)
+  band(deep,.543,heavy?.098:.077,.061)
+  band(light,.568,heavy?.099:.079,.016)
+  const radius=heavy?.102:.082,lip=heavy?.018:.015,depth=heavy?.078:.055
+  band(gunmetal,.593,radius-.008,.044)
+  band(black,.616,radius-.033,.002)
+  // Face the inner wall inward so the bore stays open at oblique angles.
+  const bore=radius-2*lip-(heavy?.008:.004)
+  add(new T.CylinderGeometry(bore,bore,depth,20,1,true,0,-2*Math.PI),black,0,.46,.617+depth/2,Math.PI/2)
+  for(let i=0;i<(heavy?3:2);i++){
+   const ring=new T.TorusGeometry(radius-i*.004-lip,lip,6,20)
+   add(ring,i===1?deep:gunmetal,0,.46,.626+lip*1.83*i)
+  }
+  D(deep,0,.605,-.01,heavy?.159:.132,.043,heavy?.15:.126)
+  D(heavy?brass:light,0,.632,-.01,heavy?.143:.12,.018)
+  D(hue,0,.643,-.01,heavy?.12:.113,.014)
+  if(heavy)plate(0xffdc65,starShape(.104),0,.652,-.01,.009,-Math.PI/2)
+  else for(const z of [-.051,.023]){
+   plate(ivory,[[-.075,-.03],[0,.01],[.075,-.03],[.075,.007],[0,.047],[-.075,.007]],0,.653,z,.009,-Math.PI/2)
+  }
+ })
+ for(const mesh of [chassis,turret])underCanopy(mesh.material,terrain)
+ return {chassis,turret}
+}
+function installRanks(v,team,terrain){
+ const gear=[null,null,rankGear(team,2,terrain),rankGear(team,3,terrain)]
+ for(const part of gear.slice(2)){v.body.add(part.chassis);v.turret.add(part.turret)}
+ let current=0
+ v.setRank=level=>{
+  if(level===current)return
+  current=level
+  const size=RANKS[level-1].scale
+  v.body.scale.setScalar(size);v.turret.scale.setScalar(size)
+  for(let i=2;i<=3;i++)gear[i].chassis.visible=gear[i].turret.visible=i===level
+  v.hp.position.y=.975*size;v.hpBack.position.y=.95*size
+  for(const pip of v.charges)pip.position.y=.95*size
+  v.front.scale.setScalar(size);v.halo.scale.setScalar(.48*size)
+ }
+ v.setRank(1)
 }
 function dressBases(views){
  for(const [team,{g,shield}] of views.entries()){
@@ -398,6 +496,14 @@ function dressFort(v,team){
  for(const node of [v.hp,v.zone,v.rubble])if(node)v.root.add(node)
 }
 function supplyModel(type){
+ if(type==='star')return foundry('experience-star',({drum:D,plate})=>{
+  D(boot,0,.11,0,.305,.1,.305,0,0,12)
+  D(brass,0,.174,0,.299,.062,.272,0,0,12)
+  D(0x844114,0,.207,0,.24,.018,.24,0,0,12)
+  plate(0xe07a0a,starShape(.336),0,.238,0,.058,-Math.PI/2)
+  plate(0xffdc36,starShape(.299),0,.308,0,.026,-Math.PI/2)
+  plate(0xfff695,starShape(.18),0,.34,0,.009,-Math.PI/2)
+ })
  const kind=type==='rockets'?'rocket':type
  return foundry('field-kit-'+kind,({block:B,drum:D,plate})=>{
   const [hue,light,deep]=kind==='repair'?[0x359662,0x6ad37c,0x22604c]:kind==='rocket'?[0xe38622,0xffb937,0x985128]:[0x8853bc,0xc68af9,0x563778]
@@ -989,6 +1095,12 @@ function battleFeedback(scene,camera,views,controls){
   if(!reduced)tracers(m)
   const now=m.time,live=m.status==='playing'||m.status==='paused'
   for(const e of events){
+   if(e.type==='experience'){
+    const item=labels[cursor++%labels.length]
+    Object.assign(item,{x:e.x,z:e.z,until:now+.95,target:null})
+    item.node.textContent=e.promoted?'★ '+RANKS[e.level-1].name:'+'+e.points+' ★'
+    item.node.style.color='#ffdf62'
+   }
    if(e.type==='fire')kick.set(e.id,now)
    if(e.type==='baseDamage')attacked[1-e.attacker.team]=now+2
    if(e.type==='shield_absorb'&&!e.appliedDamage){
@@ -1028,6 +1140,7 @@ function battleFeedback(scene,camera,views,controls){
   }
   for(const u of m.units){
    const view=views.get(u.id)
+   if(view.setRank)view.setRank(tankLevel(u))
    const recoil=Math.max(0,1-(now-(kick.get(u.id)??-1))/.17)
    const hit=Math.max(0,1-(now-(hurt.get(u.id)??-1))/.18)
    view.turret.position.set(-Math.sin(u.turret)*.071*recoil,hit*.05,-Math.cos(u.turret)*.071*recoil)
@@ -1036,7 +1149,8 @@ function battleFeedback(scene,camera,views,controls){
    const pos=lastTrack.get(u.id)
    if(pos&&Math.hypot(u.x-pos.x,u.z-pos.z)<.13)continue
    lastTrack.set(u.id,{x:u.x,z:u.z})
-   for(const sign of [-1,1])prints.push({x:u.x+sign*.31*Math.cos(u.yaw),z:u.z-sign*.31*Math.sin(u.yaw),yaw:u.yaw,time:now})
+   const tread=.31*view.body.scale.x
+   for(const sign of [-1,1])prints.push({x:u.x+sign*tread*Math.cos(u.yaw),z:u.z-sign*tread*Math.sin(u.yaw),yaw:u.yaw,time:now})
   }
   prints=prints.filter(p=>now-p.time<2.5).slice(-256)
   tracks.count=prints.length
@@ -1063,6 +1177,7 @@ function battleFeedback(scene,camera,views,controls){
   const until=enemy.brain?.windingUp?enemy.brain.readyAt-now:enemy.primedUntil>now?enemy.primedUntil-now:Infinity
   const flash=1-(now-(kick.get(enemy.id)??-1))/.135
   const charging=m.bot&&until<=.42&&until>=-.04
+  barrel.position.z=tankLevel(enemy)===3?.72:.625
   barrel.visible=m.status==='playing'&&enemy.hp>0&&(charging||flash>0)
   if(barrel.visible){
    const heat=Math.max(0,1-Math.max(0,until)/.42)
@@ -1072,7 +1187,7 @@ function battleFeedback(scene,camera,views,controls){
    barrel.scale.setScalar(phone*(reduced?.55:flash>0?.78+.57*flash:.4+.41*heat))
   }
   pointer.visible=live&&player.hp>0
-  pointer.position.set(player.x,1.28,player.z-.12)
+  pointer.position.set(player.x,1.28*RANKS[tankLevel(player)-1].scale,player.z-.12)
  }
  function hud(m,tanks,events,notice){
   const p=tanks[m.localTeam??0],t=m.time

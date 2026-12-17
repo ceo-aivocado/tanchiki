@@ -7,7 +7,13 @@ export const angle=(x,z)=>Math.atan2(x,z);
 // The hull and the gun can track different headings. Use the short way
 // around ±π, cap travel per simulation tick and ease the last few degrees.
 const headingError=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
-const tankHandling={speed:2.56,tankAcceleration:8,turretRate:210*Math.PI/180,rangeRate:12};
+export const RANKS=[
+ {name:'Рядовой',xp:0,scale:1},
+ {name:'Ветеран',xp:3,scale:1.15},
+ {name:'Гвардеец',xp:7,scale:1.32}
+];
+export function tankLevel(u){return u.xp>=RANKS[2].xp?3:u.xp>=RANKS[1].xp?2:1;}
+const tankHandling={progression:1,speed:2.56,tankAcceleration:8,turretRate:210*Math.PI/180,rangeRate:12};
 export const handlingLimits=Object.freeze({
  move:{min:50,max:175,step:5,initial:100},
  turn:{min:60,max:420,step:10,initial:210},
@@ -21,6 +27,7 @@ export function applyHandling(m,values){
   return Number.isFinite(v)?clamp(Math.round(v/step)*step,min,max):initial;
  };
  const settings=Object.fromEntries(Object.keys(handlingLimits).map(key=>[key,read(key)]));
+ settings.progression=values?.progression===0?0:1;
  const {move,turn,reload,rocketDamage,shellDamage}=settings;
  if(m.version==='0.3'){
   // Scale thrust with the speed cap so every setting is reachable
@@ -34,6 +41,12 @@ export function applyHandling(m,values){
   m.cfg.tankArcDelay=reload;
   m.cfg.tankArcDamage=rocketDamage;
   m.cfg.tankDamage=shellDamage;
+  if(m.cfg.progression!==settings.progression){
+   m.cfg.progression=settings.progression;
+   m.pickups=m.pickups.filter(p=>p.type!=='star');
+   for(const u of m.units){u.xp=0;u.burstAt=0;}
+   m.nextStar=m.time+4;
+  }
  }
  return settings;
 }
@@ -53,11 +66,11 @@ export function createMatch({version='0.1',bot=false,map='maze',experiment='lega
  for(let team=0;team<2;team++)for(let i=0;i<=cfg.minions;i++){
   const kind=i===0?'tank':'minion',dir=team===0?1:-1;
   const sx=dir*-7.3,sz=experiment!=='legacy'?0:i===0?0:(i%2===1?-1:1)*((i%2===1)===(team===0)?3.15:3.95);
-  units.push({id:`${team}-${i}`,team,kind,lane:sz,sx,sz,x:sx,z:sz,vx:0,vz:0,yaw:angle(dir,0),turret:angle(dir,0),r:kind==='tank'?.36:.24,h:kind==='tank'?.65:.43,maxHP:kind==='tank'?cfg.tankHP:cfg.minionHP,hp:kind==='tank'?cfg.tankHP:cfg.minionHP,cooldown:0,rocketCooldown:0,respawn:0,range:4.8,high:true,shell:'arc',ammo:{rocket:0,rapid:0},shield:1,rng:(cfg.seed+team*1009+i*137)>>>0,patrol:null,visits:{},turns:0,stuck:0});
+  units.push({id:`${team}-${i}`,team,kind,lane:sz,sx,sz,x:sx,z:sz,vx:0,vz:0,yaw:angle(dir,0),turret:angle(dir,0),r:kind==='tank'?.36:.24,h:kind==='tank'?.65:.43,maxHP:kind==='tank'?cfg.tankHP:cfg.minionHP,hp:kind==='tank'?cfg.tankHP:cfg.minionHP,xp:0,burstAt:0,cooldown:0,rocketCooldown:0,respawn:0,range:4.8,high:true,shell:'arc',ammo:{rocket:0,rapid:0},shield:1,rng:(cfg.seed+team*1009+i*137)>>>0,patrol:null,visits:{},turns:0,stuck:0});
  }
  const walls=experiment==='combined'?mapWalls(map):experiment!=='legacy'?studyWalls():version==='0.3'&&map==='grove'?createGrove():version==='0.3'&&map==='maze'?createMaze():[{id:'low-0',x:0,z:0,w:1.25,d:2.6,h:.65,hp:6,loot:'rocket'},{id:'low-1',x:-3,z:1.5,w:1.7,d:.65,h:.65,hp:4,loot:'rapid'},{id:'low-2',x:3,z:-1.5,w:1.7,d:.65,h:.65,hp:4,loot:'repair'},{id:'rock-0',x:-3,z:-1.3,w:1,d:.9,h:1.6,hp:Infinity},{id:'rock-1',x:3,z:1.3,w:1,d:.9,h:1.6,hp:Infinity}];
  if(experiment==='legacy'&&map!=='grove')walls.push({id:'shed-0',x:-5,z:4.8,w:1.2,d:.9,h:1.1,hp:version==='0.3'?3:0,loot:'rocket'},{id:'shed-1',x:5,z:-4.8,w:1.2,d:.9,h:1.1,hp:version==='0.3'?3:0,loot:'rapid'});
- const result={version,experiment,map:experiment==='combined'?map:experiment!=='legacy'?STUDY.mapId:version==='0.3'?map:'lanes',bot,cfg,bases,units,walls,pickups:[],shots:[],events:[],status:'intro',winner:null,time:0,nextShot:0,navRevision:0,navCache:null};
+ const result={version,experiment,map:experiment==='combined'?map:experiment!=='legacy'?STUDY.mapId:version==='0.3'?map:'lanes',bot,cfg,bases,units,walls,pickups:[],nextStar:4,shots:[],events:[],status:'intro',winner:null,time:0,nextShot:0,navRevision:0,navCache:null};
  if(experiment!=='legacy'){result.teamOrders=['split','split'];result.splitNext=[0,0];result.units.filter(u=>u.kind==='minion').forEach(u=>{const i=Number(u.id.split('-')[1]);u.x=u.sx;u.z=u.sz=(i===1?-.8:.8);u.stage=0;u.assignedLane=null;});}
  if(['armor','combined'].includes(experiment))result.units.filter(u=>u.kind==='tank').forEach(u=>u.armor={charges:ARMOR.maxCharges,lastHit:0,moved:0});
  if(['supply','combined'].includes(experiment))result.supply={nextSpawn:SUPPLY.first,cycle:0};
@@ -432,13 +445,35 @@ function collideUnits(m){
   }
  }
 }
+function gainXP(m,u,points){
+ if(!m.cfg.progression||!u||u.kind!=='tank'||u.hp<=0||u.xp>=RANKS[2].xp)return;
+ const level=tankLevel(u),before=u.xp;
+ u.xp=Math.min(RANKS[2].xp,u.xp+points);
+ m.events.push({type:'experience',id:u.id,x:u.x,z:u.z,points:u.xp-before,level:tankLevel(u),promoted:tankLevel(u)>level});
+}
+function rewardKill(m,shot,victim){
+ if(m.cfg.progression&&shot.team!==victim.team)
+  gainXP(m,m.units.find(u=>u.id===shot.owner),victim.kind==='tower'?3:victim.kind==='tank'?2:1);
+}
+// Pick an open pair of lanes, away from the repair and ammunition pickups.
+function spawnStars(m){
+ const wave=Math.round(m.nextStar*60);
+ m.nextStar+=20;
+ const {nodes}=navigation(m);
+ const preferred={x:Math.floor(m.time/20)%2?2:4,z:Math.floor(m.time/20)%2?-2:2};
+ const a=nearest(nodes,preferred,n=>n.x>=1&&n.x<=5&&n.edges.length>0&&
+  !blocked(m,{r:.38},-n.x,-n.z)&&m.pickups.every(p=>dist(p,n)>1&&Math.hypot(p.x+n.x,p.z+n.z)>1));
+ if(a)for(const sign of [-1,1]){
+  m.pickups.push({id:'star-'+wave+'-'+sign,type:'star',x:sign*a.x,z:sign*a.z,expiresAt:m.time+18});
+ }
+}
 function damage(m,target,amount,s){
  if(target.hp<=0)return;
  const rawDamage=amount,attacker={id:s.owner,team:s.team,kind:s.ownerKind||m.units.find(u=>u.id===s.owner)?.kind||'tower'};
  if(target.protected){m.events.push({type:'baseBlocked',team:target.team,x:target.x,z:target.z,attacker,target:`base-${target.team}`,targetType:'base',weapon:s.weapon,rawDamage,appliedDamage:0});return;}
  if(target.kind==='tower'){
   const applied=Math.min(target.hp,amount);target.hp=Math.max(0,target.hp-amount);target.lastHit=m.time;target.lastAttacker=attacker.id;m.events.push({type:'outpostDamage',id:target.id,team:target.team,x:target.x,z:target.z,attacker,target:target.id,targetType:'tower',weapon:s.weapon,rawDamage,appliedDamage:applied});
-  if(target.hp===0){target.target=target.aggro=null;m.navRevision++;m.events.push({type:'outpostDestroyed',id:target.id,team:target.team,lane:target.lane,x:target.x,z:target.z,attacker,targetType:'tower'});const b=m.bases[target.team];if(b.protected){b.protected=false;m.events.push({type:'baseShieldDisabled',team:b.team,target:`base-${b.team}`,targetType:'base',outpostId:target.id,x:b.x,z:b.z,attacker});}}return;
+  if(target.hp===0){rewardKill(m,s,target);target.target=target.aggro=null;m.navRevision++;m.events.push({type:'outpostDestroyed',id:target.id,team:target.team,lane:target.lane,x:target.x,z:target.z,attacker,targetType:'tower'});const b=m.bases[target.team];if(b.protected){b.protected=false;m.events.push({type:'baseShieldDisabled',team:b.team,target:`base-${b.team}`,targetType:'base',outpostId:target.id,x:b.x,z:b.z,attacker});}}return;
  }
 
  if(target.armor){
@@ -459,7 +494,11 @@ function damage(m,target,amount,s){
  }
  if(!target.kind)m.events.push({type:'baseDamage',attacker:{id:s.owner,team:s.team,kind:attacker.kind},target:`base-${target.team}`,weapon:s.weapon,rawDamage,appliedDamage:applied});
  if(!target.kind&&target.hp===0)m.events.push({type:'baseDestroyed',team:target.team,x:target.x,z:target.z});
- if(target.kind&&target.hp===0){if(['supply','combined'].includes(m.experiment)){target.ammo={rocket:0,rapid:0};target.shell='arc';}target.respawn=target.kind==='tank'?m.cfg.tankRespawn:m.cfg.minionRespawn;target.vx=target.vz=0;m.events.push({type:'death',id:target.id,x:target.x,z:target.z,...(m.experiment!=='legacy'?{team:target.team,kind:target.kind,lane:target.assignedLane}: {})});}
+ if(target.kind&&target.hp===0){
+  rewardKill(m,s,target);
+  target.burstAt=0;
+  if(tankLevel(target)>1)target.xp=RANKS[tankLevel(target)-2].xp;
+  if(['supply','combined'].includes(m.experiment)){target.ammo={rocket:0,rapid:0};target.shell='arc';}target.respawn=target.kind==='tank'?m.cfg.tankRespawn:m.cfg.minionRespawn;target.vx=target.vz=0;m.events.push({type:'death',id:target.id,x:target.x,z:target.z,...(m.experiment!=='legacy'?{team:target.team,kind:target.kind,lane:target.assignedLane}: {})});}
 }
 function damageWall(m,w,amount){
  if(w.hp<=0||!Number.isFinite(w.hp))return;
@@ -475,6 +514,10 @@ function collect(m,u,manualPads){
  if(m.version!=='0.3'||u.kind!=='tank'||u.hp<=0)return;
  m.pickups=m.pickups.filter(p=>{
   if(Math.hypot(p.x-u.x,p.z-u.z)>u.r+.35)return true;
+  if(p.type==='star'){
+   if(!m.cfg.progression||tankLevel(u)===3)return true;
+   gainXP(m,u,2);return false;
+  }
   if(p.type==='repair'&&u.hp===u.maxHP)return true;
   if(['supply','combined'].includes(m.experiment)&&p.type==='rocket'&&u.ammo.rocket>=SUPPLY.ammoCap)return true;
   const healthBefore=u.hp,ammoBefore=u.ammo.rocket;
@@ -501,19 +544,27 @@ export function fire(m,u){
  const weapon=m.version==='0.3'?u.shell:'direct';
  if(weaponCooldown(u,weapon)>0)return null;
  if(weapon==='arc'&&m.shots.filter(s=>s.owner===u.id&&s.ballistic).length>=m.cfg.maxArcShots)return null;
- const speed=weapon==='rocket'?10.5:weapon==='rapid'?14:8;
+ return launch(m,u,weapon,false);
+}
+function launch(m,u,weapon,followUp){
+ const level=tankLevel(u);
+ const speed=weapon==='rocket'?10.5:weapon==='rapid'?14:level>=2?10:8;
  const dx=Math.sin(u.turret),dz=Math.cos(u.turret);
  // Capture damage at launch, including shots still in flight when the match is paused.
  const custom=m.version==='0.3'&&u.kind==='tank';
  const damage=custom&&usesLauncher(u,weapon)?m.cfg.tankArcDamage
   :custom&&weapon==='direct'?m.cfg.tankDamage:m.cfg.damage;
  const shot={id:m.nextShot++,team:u.team,owner:u.id,x:u.x+dx*(u.r+.08),z:u.z+dz*(u.r+.08),y:.35,vx:dx*speed,vz:dz*speed,life:2.5,ballistic:false,weapon,damage,splash:weapon==='rocket'?1.4:m.cfg.splashRadius,remainingRange:m.version==='0.3'&&weapon!=='arc'?(weapon==='rocket'?m.cfg.rocketRange:m.cfg.directRange):Infinity};
+ if(level===3&&weapon==='direct')shot.breach=true;
  if(weapon==='arc'){
   const t=trajectory(m,u);Object.assign(shot,{x:t.ox,z:t.oz,y:t.launchY,launchY:t.launchY,gravity:t.gravity,ox:t.ox,oz:t.oz,vx:t.vx,vz:t.vz,vy:t.vy,age:0,flight:t.time,tx:t.x,tz:t.z,life:t.time+.1,ballistic:true});
  }
  m.shots.push(shot);
+ if(level===3&&weapon==='direct'&&!followUp)u.burstAt=m.time+.15;
  if(usesLauncher(u,weapon))u.rocketCooldown=m.cfg.tankArcDelay;
- else if(u.kind==='tank')u.cooldown=weapon==='rapid'?.22:m.version==='0.3'?m.cfg.tankShotDelay:m.cfg.shotDelay;
+ else if(u.kind==='tank'){
+  if(!followUp)u.cooldown=weapon==='rapid'?.22:m.version==='0.3'?m.cfg.tankShotDelay:m.cfg.shotDelay;
+ }
  else u.cooldown=weapon==='arc'?m.cfg.arcShotDelay:m.cfg.minionShotDelay;
  if(weapon==='rocket'||weapon==='rapid'){u.ammo[weapon]--;if(u.ammo[weapon]===0)u.shell='direct';}
  if(m.version!=='0.1'){u.vx-=dx*m.cfg.recoil;u.vz-=dz*m.cfg.recoil;}
@@ -632,8 +683,15 @@ export function step(m,dt,inputs={}){
  if(m.status!=='playing')return;
  if(!Number.isFinite(dt)||dt<=0||dt>1/30+.000001)throw new Error('Use fixed steps <= 1/30');
  m.events=[];m.time+=dt;
+ if(m.cfg.progression){
+  for(let i=m.pickups.length-1;i>=0;i--){
+   const p=m.pickups[i];
+   if(p.type==='star'&&m.time>=p.expiresAt)m.pickups.splice(i,1);
+  }
+  if(m.time+1e-9>=m.nextStar)spawnStars(m);
+ }
  if(['supply','combined'].includes(m.experiment)){
-  m.pickups=m.pickups.filter(p=>{if(m.time+1e-9<p.expiresAt)return true;m.events.push({type:'supply_expire',id:p.id,pointId:p.pointId,resourceType:p.type,time:p.expiresAt,x:p.x,z:p.z});return false;});
+  m.pickups=m.pickups.filter(p=>{if(p.type==='star'||m.time+1e-9<p.expiresAt)return true;m.events.push({type:'supply_expire',id:p.id,pointId:p.pointId,resourceType:p.type,time:p.expiresAt,x:p.x,z:p.z});return false;});
   if(m.time+1e-9>=m.supply.nextSpawn){const time=m.supply.nextSpawn;for(const point of SUPPLY.points){const p={...point,id:`supply-${point.id}-${m.supply.cycle}`,pointId:point.id,spawnedAt:time,expiresAt:time+SUPPLY.lifetime};m.pickups.push(p);m.events.push({type:'supply_spawn',id:p.id,pointId:p.pointId,resourceType:p.type,time,x:p.x,z:p.z,expiresAt:p.expiresAt});}m.supply.cycle++;m.supply.nextSpawn=SUPPLY.first+m.supply.cycle*SUPPLY.interval;}
  }
  const armorPositions=['armor','combined'].includes(m.experiment)?new Map(m.units.filter(u=>u.armor&&u.hp>0).map(u=>[u.id,{x:u.x,z:u.z}])):null;
@@ -650,7 +708,10 @@ export function step(m,dt,inputs={}){
   }
   u.shield=Math.max(0,u.shield-dt);u.cooldown=Math.max(0,u.cooldown-dt);
   const c=u.kind==='minion'||(m.bot&&u.team===1)?ai(m,u):inputs[u.team]||{};
-  let dx=clamp(c.x||0,-1,1),dz=clamp(c.z||0,-1,1),length=Math.hypot(dx,dz);if(length>1){dx/=length;dz/=length;}
+  const star=m.cfg.progression&&u.kind==='tank'&&m.bot&&u.team===1&&tankLevel(u)<3&&!c.fire&&u.intent==='attack'
+   ?m.pickups.find(p=>p.type==='star'&&dist(u,p)<3.5&&clearSegment(m,u,u,p)):null;
+  const motion=star?steering(u,star):c;
+  let dx=clamp(motion.x||0,-1,1),dz=clamp(motion.z||0,-1,1),length=Math.hypot(dx,dz);if(length>1){dx/=length;dz/=length;}
   const heavy=m.version==='0.3'&&u.kind==='tank';
   const speed=u.kind==='tank'?m.cfg.speed:m.cfg.minionSpeed;
   if(m.version==='0.1'){u.vx=dx*speed;u.vz=dz*speed;}
@@ -701,6 +762,10 @@ export function step(m,dt,inputs={}){
     :!u.brain&&c.fire&&weaponCooldown(u)>0?reload:0;
   }
   collect(m,u,c.manualPads);
+  if(u.burstAt&&m.time+1e-9>=u.burstAt){
+   u.burstAt=0;
+   if(tankLevel(u)===3)launch(m,u,'direct',true);
+  }
   const botTurning=heavy&&m.bot&&u.team===1&&Number.isFinite(c.aim)&&Math.abs(headingError(u.turret,c.aim))>.12;
   if(c.fire&&!botTurning){
    const shot=fire(m,u);
@@ -722,7 +787,7 @@ export function step(m,dt,inputs={}){
    else{const speed=Math.hypot(s.vx,s.vz),travel=Math.min(speed*dt/n,s.remainingRange);s.x+=s.vx/speed*travel;s.z+=s.vz/speed*travel;s.remainingRange-=travel;}
    if(s.life<=0||Math.abs(s.x)>m.cfg.width/2||Math.abs(s.z)>m.cfg.height/2)return false;
    const wall=m.walls.find(w=>w.hp>0&&s.y<=w.h+.07&&Math.abs(s.x-w.x)<=w.w/2+.07&&Math.abs(s.z-w.z)<=w.d/2+.07);
-   if(wall){if(s.ballistic||s.weapon==='rocket')explode(m,s);else{damageWall(m,wall,s.damage);m.events.push({type:'impact',x:s.x,z:s.z});}return false;}
+   if(wall){if(s.ballistic||s.weapon==='rocket')explode(m,s);else{damageWall(m,wall,s.damage+(s.breach&&m.cfg.progression?1:0));m.events.push({type:'impact',x:s.x,z:s.z});}return false;}
    const target=[...m.units.filter(u=>u.team!==s.team&&u.hp>0),...(s.ownerKind==='tower'?[]:(m.outposts||[]).filter(t=>t.team!==s.team)),...(s.ownerKind==='tower'?[]:[m.bases[1-s.team]])].find(u=>u.hp>0&&s.y<=u.h+.07&&Math.hypot(u.x-s.x,u.z-s.z)<u.r+.07);
    if(target){
     if(s.ballistic||s.weapon==='rocket'){explode(m,s);return false;}

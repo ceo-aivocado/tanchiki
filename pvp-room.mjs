@@ -16,7 +16,7 @@ const cleanControl=c=>{
 const round=v=>Number.isFinite(v)?Math.round(v*1000)/1000:v
 // The static geometry, spawn points and navigation graph are already on both
 // devices. Ship only changing fields, keeping the same scene objects in place.
-const fields=['x','z','yaw','turret','vx','vz','hp','shield','respawn','cooldown','range','high','shell','ammo','armor','assignedLane','stage','rocketCooldown']
+const fields=['x','z','yaw','turret','vx','vz','hp','shield','respawn','cooldown','range','high','shell','ammo','armor','assignedLane','stage','rocketCooldown','xp']
 function snapshot(m,events){
  return {t:round(m.time),revision:m.navRevision,winner:m.winner,finished:m.status==='finished',paused:m.status==='paused',
   u:m.units.map(u=>fields.map(k=>round(u[k]))),
