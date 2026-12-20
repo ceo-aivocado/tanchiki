@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#121713"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>Три моста · Танчики</title>
+<link rel="icon" href="../tank-32.png"><link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="stylesheet" href="play.css">
+</head>
+<body>
+<main id="field">
+ <canvas id="world"></canvas><canvas id="fx"></canvas>
+ <section id="hud" hidden>
+   <div id="clock"><b id="own">0</b><time>02:30</time><b id="foe">0</b></div>
+   <div id="armor"><svg viewBox="0 0 24 24"><path d="M12 2 21 6V12Q21 18 12 22 3 18 3 12V6Z" fill="currentColor"/></svg><strong>100</strong><div><i></i></div></div>
+   <button id="pause" aria-label="Пауза"><svg viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="4" d="M8 4V20M16 4V20"/></svg></button>
+   <div id="feed" aria-live="polite"></div>
+   <div id="stick"><i></i></div>
+   <div id="weapons">
+    <button id="rocket" aria-label="Ракета"><svg viewBox="0 0 40 40"><g transform="rotate(38 20 20)" fill="currentColor"><path d="M20 1Q11 9 16 27H24Q29 9 20 1M14 17 9 25V30L15 27M26 17 31 25V30L25 27M17 30 20 39 23 30Z"/></g></svg><span></span><small>⌘ / Ctrl</small></button>
+    <button id="gun" aria-label="Пушка"><svg viewBox="0 0 40 40"><g transform="rotate(42 20 20)" fill="currentColor"><path d="M14 17V12Q15 5 20 1Q25 5 26 12V17ZM13 19H27V33H13ZM12 35H28V38H12Z"/></g></svg><span></span><small>Пробел</small></button>
+   </div>
+ </section>
+ <section id="menu">
+  <div class="panel">
+   <div class="mark"><svg viewBox="0 0 62 34"><path fill="currentColor" fill-rule="evenodd" d="M1 8H61V25H56A7 7 0 0 0 42 25H38A7 7 0 0 0 24 25H20A7 7 0 0 0 6 25H1ZM5 2H57V6H5ZM1 29H61V32H1Z"/></svg>ТАНЧИКИ <em>/</em> ПОЛИГОН 01</div>
+   <h1 id="title">Три моста</h1>
+   <div id="facts">Солнечная роща <i></i> 1 × 1 <i></i> 02:30</div>
+   <p id="message">За 150 секунд подбей противника больше раз, чем он тебя. После потери танка ты вернёшься в бой.</p>
+   <div id="buttons"><button id="play" disabled>Загружаю карту…</button><button id="duel" hidden>С другом</button><button id="sound" aria-label="Звук">Звук вкл.</button></div>
+   <input id="invite" readonly hidden aria-label="Ссылка для друга">
+   <a id="leave" href="./" hidden>Выйти из комнаты</a>
+   <div id="how"></div>
+  </div>
+ </section>
+ <div id="rotate">Поверни телефон горизонтально</div>
+</main>
+<script type="module" src="play.mjs"></script>
+</body></html>
