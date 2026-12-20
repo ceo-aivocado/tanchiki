@@ -60,12 +60,37 @@ export function metal(){
  }
  for(let i=0;i<550;i++){c.fillStyle='#fff3bf85';c.fillRect(r()*512,r()*512,r()*10,.8)}
  const map=new T.CanvasTexture(tile);map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=4
- return steel=new T.MeshStandardMaterial({vertexColors:true,map,metalness:.28,roughness:.65})
+ return steel=new T.MeshStandardMaterial({vertexColors:true,map,bumpMap:map,bumpScale:.13,metalness:.35,roughness:.57})
 }
 export function buildTank(team){
  const root=new T.Group(),paint=team?0xa06b4b:0x7c8866,edge=team?0xbe9168:0xa5aa82,
   stripe=team?0xef492e:0x25bfc5,black=0x242627,steel=0x565747,mud=0x67523c,rim=0xb8a387
  const body=batch(),h=body
+ const length=96+Math.PI*11,links=60
+ const link=batch()
+ link.box(0x463d31,0,0,0,length/links-.12,1.23,7.7)
+ link.box(0x706858,0,.76,0,.76,.56,7.96)
+ for(const side of [-1,1])link.box(0x98836b,.51,.58,side*3.35,.79,.48,.7)
+ const belt=new T.InstancedMesh(link.finish(metal()).geometry,metal(),links*2)
+ belt.castShadow=belt.receiveShadow=true;belt.frustumCulled=false;root.add(belt)
+ const stamp=new T.Object3D(),arc=5.5*Math.PI,travel=[0,0]
+ function animate(distance,turn){
+  for(let side=0;side<2;side++){
+   const sign=side?1:-1
+   travel[side]=(length+travel[side]+distance-sign*turn*15.4)%length
+   for(let i=0;i<links;i++){
+    let f=(i*length/links+travel[side])%length,x,y,a
+    if(f<48){x=f-24;y=11.34;a=0}
+    else if(f<48+arc){a=(f-48)/5.5;x=24+Math.sin(a)*5.5;y=5.84+Math.cos(a)*5.5}
+    else if(f<96+arc){x=24-(f-48-arc);y=.34;a=Math.PI}
+    else{a=Math.PI+(f-96-arc)/5.5;x=-24+Math.sin(a)*5.5;y=5.84+Math.cos(a)*5.5}
+    stamp.position.set(x,y,sign*15.4);stamp.rotation.z=-a;stamp.updateMatrix()
+    belt.setMatrixAt(side*links+i,stamp.matrix)
+   }
+  }
+  belt.instanceMatrix.needsUpdate=true
+ }
+ animate(0,0)
  h.plate(paint,[[3,-25,24,11,2,2],[10,-30,31,15,2,3],[13.5,-29,20,14,2,3],[14,-28,19,13,2,2]])
  for(const s of [-1,1]){
   h.box(black,0,6,15*s,50,11,7)
@@ -75,14 +100,6 @@ export function buildTank(team){
    h.cyl(paint,x,5.7,s*18.6,4,1,'z')
    h.ring(mud,x,5.7,s*19.1,3.4,.42,'z')
    h.cyl(steel,x,5.7,s*19.1,1.6,.75,'z')
-  }
-  for(let j=-11;j<=11;j++)for(const y of [.65,11.15]){
-   h.box(mud,j*2.2,y,s*15.4,2,1.15,7.6)
-   h.box(steel,j*2.2,y+.43,s*15.4,.68,.85,7.9)
-  }
-  for(const sign of [-1,1])for(let i=-4;i<=4;i++){
-   const a=i*.345
-   h.box(i%2?mud:steel,sign*(24.2+5.5*Math.cos(a)),5.9+5.5*Math.sin(a),s*15.4,1.42,1.88,7.85,sign*a)
   }
   h.box(black,-2,11.9,s*15.5,52,1,7.7)
   for(let j=0;j<7;j++){
@@ -100,6 +117,13 @@ export function buildTank(team){
   h.box(0x902919,-30,10,s*10,1,1.45,3.2)
   h.ring(rim,28,9,s*7,1.2,.35,'x')
   h.box(edge,24.3,12.45,s*6.6,10.8,.32,1.2,-.29)
+ }
+ for(const s of [-1,1]){
+  h.box(steel,-30.3,7,s*8,1.5,6,6)
+  h.ring(rim,-31.5,7,s*8,1.83,.51,'x')
+  h.cyl(black,-30.6,11,s*4,1.25,2.4,'x')
+  h.cyl(mud,-31.5,11,s*4,.9,.38,'x')
+  for(let j=0;j<9;j++)h.box(0x584b3a,-23+j*5,9,s*19.7,2,.65,.46)
  }
  h.cyl(black,1,14.3,0,13.7,1.5)
  h.cyl(steel,1,15,0,10.6,1)
@@ -134,27 +158,40 @@ export function buildTank(team){
  t.box(steel,13,19,0,7,5.8,8.5)
  t.cyl(black,16,19,0,3.4,4,'x')
  turret.add(t.finish(metal()))
+ for(let i=0;i<4;i++){
+  t.box(0x545142,-14.3,23,-8+i*4.9,6,.46,.6)
+  t.box(0x383c32,-18.6,20.2,-8+i*5,.5,4.8,.8)
+ }
+ for(const s of [-1,1]){
+  t.box(0x474638,-7,19,s*12.6,12,3,2.7)
+  for(let j=0;j<3;j++){
+   t.box(j===1?stripe:edge,-11+j*4,20,s*12.6,3.72,3.23,2.71)
+   t.cyl(black,-11+j*4,21.73,s*12.6,.3,.43)
+  }
+ }
  const g=batch()
  g.cyl(paint,21,19,0,2.75,8,'x',2.04)
  g.cyl(edge,37,19,0,1.63,29,'x',1.27)
  for(const [x,r,l,c] of [[24,2.38,1,black],[31,2.23,5,paint],[42,1.61,1.4,stripe],[44,1.6,1.4,stripe],[51,1.95,3,steel],[52.6,1.5,.17,black]])g.cyl(c,x,19,0,r,l,'x')
  const gun=g.finish(metal());turret.add(gun);root.add(turret)
- return {root,turret,gun}
+ return {root,turret,gun,animate}
 }
 export function wall(w){
  const [x,y,X,Y]=w.b,b=batch(),long=X-x>Y-y,len=long?X-x:(Y-y)/.84
  let seed=x*y
  const ran=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
- const palette=[0x9c8265,0xae9b7f,0x887863,0xc4b097,0xad9378,0x967855,0xcab69b]
+ const palette=[0xaa5e3c,0x997358,0x9f4b2b,0xb16a48,0xb48368,0x874735,0xcc8b65]
  b.box(0x625340,0,6,0,len-3,12,14)
  for(let layer=0;layer<5;layer++)for(let j=0;j<2;j++){
   let i=-len/2
   while(i<len/2-.1){
-   const size=Math.min(len/2-i,5+ran()*8)
+   const size=Math.min(len/2-i,6+ran()*4)
    const c=palette[Math.floor(ran()*palette.length)]
    if(size>1&&(layer<3||ran()>.11+(layer-3)*.21)){
     const mid=i+size/2,z=(j-.5)*9+ran()-.5,h=2+layer*4
-    b.box(c,mid,h,z,size-.36,3.8+ran()*.42,8.4+ran(),ran()*.13-.065,ran()*.13-.065,ran()*.13-.065)
+    const tilt=ran()*.15-.075
+    b.box(c,mid,h,z,size-.24,3.68+ran()*.36,8.6+ran(),tilt,ran()*.08-.04,ran()*.14-.07)
+    if(layer>2&&ran()<.35)b.box(0xa89766,mid,h+2,z,2+ran()*4,.52,1.9,tilt,.19,0)
     if(ran()>.58)b.box(0x77723c,mid,h+2,z,ran()*4,1,3,.04,ran())
    }
    i+=size

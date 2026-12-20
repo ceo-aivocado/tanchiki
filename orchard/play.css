@@ -51,6 +51,18 @@ p{max-width:365px;margin:2.6vh 0 4vh;color:#e3e6dc;line-height:1.52}
 #weapons button.cool svg{opacity:.18}
 #weapons button.cool{border-color:#ffffff54!important}
 #rotate{display:none;align-items:center;justify-content:center;text-align:center;background:#101811;font-weight:650}
+#tour,#back,#places,#zoom,#explore span{position:absolute;display:flex;gap:6px}
+#tour{right:var(--r);bottom:var(--b);padding:11px 17px;font-size:14px}
+#explore{position:absolute;inset:0;cursor:grab}
+#explore:active{cursor:grabbing}
+#explore button{padding:10px 16px;font-size:14px}
+#back{top:var(--top);left:var(--l)}
+#places{bottom:var(--b);left:50%;transform:translateX(-50%)}
+#places [aria-pressed=true]{color:#211f13;background:var(--gold)}
+#zoom{top:var(--top);right:var(--r)}
+#zoom button{font-size:20px;padding:5px 15px}
+#explore span{bottom:calc(var(--b) + 55px);left:50%;transform:translateX(-50%);font-size:13px;text-shadow:0 1px 4px black;background:#101512a3;padding:4px 9px;border-radius:6px}
+@media(max-height:550px){#tour{top:var(--top);bottom:auto;font-size:12px}#explore button{padding:8px 12px}}
 @media(pointer:coarse),(hover:none){
  #stick{display:grid}#weapons{right:calc(var(--r) + 8px);gap:18px;align-items:flex-end}
  #weapons small{display:none}#weapons #gun{width:clamp(80px,23vh,124px);height:auto;aspect-ratio:1}

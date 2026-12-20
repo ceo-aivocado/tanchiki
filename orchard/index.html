@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#121713"><meta name="apple-mobile-web-app-capable" content="yes">
 <title>Три моста · Танчики</title>
 <link rel="icon" href="../tank-32.png"><link rel="apple-touch-icon" href="../apple-touch-icon.png">
-<link rel="stylesheet" href="play.css">
+<link rel="stylesheet" href="play.css?orchard3d">
 </head>
 <body>
 <main id="field">
@@ -22,6 +22,7 @@
    </div>
  </section>
  <section id="menu">
+  <button id="tour" hidden>Осмотреть карту · 3D</button>
   <div class="panel">
    <div class="mark"><svg viewBox="0 0 62 34"><path fill="currentColor" fill-rule="evenodd" d="M1 8H61V25H56A7 7 0 0 0 42 25H38A7 7 0 0 0 24 25H20A7 7 0 0 0 6 25H1ZM5 2H57V6H5ZM1 29H61V32H1Z"/></svg>ТАНЧИКИ <em>/</em> ПОЛИГОН 01</div>
    <h1 id="title">Три моста</h1>
@@ -33,7 +34,13 @@
    <div id="how"></div>
   </div>
  </section>
+ <aside id="explore" hidden>
+  <button id="back">← В меню</button>
+  <div id="places"><button data-view="0">Переправа</button><button data-view="1">Ферма</button><button data-view="2">Яблони</button><button data-view="3">Техника</button></div>
+  <div id="zoom"><button id="out" aria-label="Отдалить">−</button><button id="in" aria-label="Приблизить">+</button></div>
+  <span>Тяни, чтобы повернуть камеру</span>
+ </aside>
  <div id="rotate">Поверни телефон горизонтально</div>
 </main>
-<script type="module" src="play.mjs"></script>
+<script type="module" src="play.mjs?orchard3d"></script>
 </body></html>

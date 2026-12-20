@@ -1,6 +1,6 @@
-import {create,step,dir,dist,clamp,delta,ROUND} from './battle.mjs'
-import {createView} from './view.mjs'
-import {connect,invitation} from './room.mjs'
+import {create,step,dir,dist,clamp,delta,ROUND} from './battle.mjs?orchard3d'
+import {createView} from './view.mjs?orchard3d'
+import {connect,invitation} from './room.mjs?orchard3d'
 const $=id=>document.getElementById(id),touch=matchMedia('(pointer:coarse),(hover:none)').matches
 let m=create(),view,state='menu',team=0,net=null
 let dtBank=0,last=0,tip='',tipEnd=0,muted=false,audio,noise,heldMouse,mouse,queued,aim,range=152
@@ -41,6 +41,7 @@ function neutral(){
 }
 function mode(next){
  state=next;document.body.dataset.mode=next
+ $('tour').hidden=true
  neutral();dtBank=0;last=performance.now()
  $('menu').hidden=next==='playing';$('hud').hidden=next!=='playing'
  $('field').style.cursor=next==='playing'?'crosshair':'auto'
@@ -59,6 +60,7 @@ function mode(next){
  }
 }
 function online(){
+ $('tour').hidden=true
  team=invitation()?1:0
  $('leave').hidden=false
  $('how').textContent=team?'Ты управляешь танком с красной полосой.':'Ты управляешь танком с бирюзовой полосой.'
@@ -126,7 +128,7 @@ function pointer(e){
   p.dx=x/Math.max(d,r);p.dy=y/Math.max(d,r)
   $('stick').firstElementChild.style.transform='translate('+p.dx*r+'px,'+p.dy*r+'px)'
  }else if(d>9){
-  const a=Math.atan2(y,x)
+  const a=view.direction(x,y).theta
   aim=p.dragged?delta(aim+delta(a-aim)*.39):a
   p.dragged=true;mouse=null;range=175
  }
@@ -170,7 +172,8 @@ function command(){
   aim=dir(me(),dest);range=dist(me(),dest)
  }
  if(queued&&(queued.until<m.t||me().dead))queued=null
- const c={x,y,aim:aim??me().gun,fire:false,rocket:false}
+ const d=view.direction(x,y)
+ const c={x:d.x,y:d.y,aim:aim??me().gun,fire:false,rocket:false}
  if(queued){
   if(!queued.wait||Math.abs(delta(c.aim-me().gun))<.055){c.fire=true;c.rocket=queued.rocket;queued=null}
  }else if(keys.has('Space')||heldMouse==='gun')c.fire=true
@@ -222,15 +225,49 @@ function frame(now){
 async function init(){
  view=await createView(m)
  const preview=create()
- Object.assign(preview.units[0],{x:687,y:514,a:-.35,gun:-.24})
- Object.assign(preview.units[1],{x:956,y:453,a:2.76,gun:2.96})
- const paint=()=>{if(state==='menu')view.render(preview,team,0,true);else view.render(m,team,0,false,range)}
+ Object.assign(preview.units[0],{x:656,y:562,a:-.81,gun:-.62})
+ Object.assign(preview.units[1],{x:935,y:411,a:2.53,gun:2.56})
+ const places=[
+  [766,545,.35,.63,715],[522,358,-.51,.54,447],
+  [1042,299,.74,.58,395],[656,562/.84,-.42,.47,248]
+ ]
+ let orbit=null,drag=null
+ const paint=()=>{if(state==='menu')view.render(preview,team,0,true,152,orbit);else view.render(m,team,0,false,range)}
+ const choose=i=>{
+  const [x,z,angle,k,width]=places[i]
+  orbit={x,z,angle,k,width}
+  for(const b of $('places').children)b.setAttribute('aria-pressed',String(+b.dataset.view===i))
+  paint()
+ }
+ const zoom=f=>{if(orbit){orbit.width=clamp(orbit.width*f,184,890);paint()}}
+ $('tour').onclick=()=>{$('menu').hidden=true;$('explore').hidden=false;choose(0)}
+ function leave(){
+  orbit=drag=null;$('explore').hidden=true;$('menu').hidden=false;paint()
+ }
+ $('back').onclick=leave
+ $('in').onclick=()=>zoom(.78);$('out').onclick=()=>zoom(1.28)
+ $('places').onclick=e=>{if(e.target.dataset.view!==undefined)choose(+e.target.dataset.view)}
+ $('explore').onwheel=e=>{e.preventDefault();zoom(Math.exp(clamp(e.deltaY*.002,-.18,.18)))}
+ $('explore').onpointerdown=e=>{
+  if(e.target.closest('button'))return
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,...orbit}
+  $('explore').setPointerCapture(e.pointerId)
+ }
+ $('explore').onpointermove=e=>{
+  if(!drag||drag.id!==e.pointerId)return
+  orbit.angle=drag.angle+(drag.x-e.clientX)*.008
+  orbit.k=clamp(drag.k+(e.clientY-drag.y)*.002,.42,.97)
+  paint()
+ }
+ $('explore').onlostpointercapture=()=>{drag=null}
+ window.addEventListener('keydown',e=>{if(orbit&&e.code==='Escape')leave()})
  $('world').addEventListener('webglcontextlost',e=>{e.preventDefault();pause()})
  $('world').addEventListener('webglcontextrestored',()=>requestAnimationFrame(paint))
  paint();window.addEventListener('resize',paint)
  $('play').textContent='Против бота';$('play').disabled=false
  if(invitation())online()
- else {$('duel').hidden=false;$('duel').onclick=online}
+ else {$('duel').hidden=false;$('duel').onclick=online;$('tour').hidden=false}
+ if(!net&&new URLSearchParams(location.search).get('view')==='3d')$('tour').click()
  requestAnimationFrame(frame)
 }
 init().catch(e=>{$('message').textContent='Не удалось загрузить игровую сцену. '+e.message;$('play').textContent='Повторить';$('play').disabled=false;$('play').onclick=()=>location.reload();console.error(e)})

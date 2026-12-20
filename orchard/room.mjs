@@ -1,5 +1,5 @@
 // Reuse the existing two-seat relay. Only the host advances the simulation.
-import {clamp,delta,dist} from './battle.mjs'
+import {clamp,delta,dist} from './battle.mjs?orchard3d'
 const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')
 const n=(v,b=1)=>Number.isFinite(v)?clamp(v,-b,b):0
 export const invitation=()=>location.hash.match(/^#bridges=([a-f0-9]{32})$/)?.[1]
