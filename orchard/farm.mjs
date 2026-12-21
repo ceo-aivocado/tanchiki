@@ -35,7 +35,7 @@ export function buildFarm(scene,materials,{height,road,decks}){
     const X=x+(alongZ?0:s),Z=z+(alongZ?s:0)
     const h=base??height(X,Z)-3
     if(k<count-1||rand()>.13||base!==undefined){
-     rock(stone(),X,h+4.2+k*8.2,Z,sz+.12,8.8,thickness+rand()*2,(alongZ?pi/2:0)+rand()*.07-.035,rand()*.06-.03,rand()*.06-.03)
+     rock(stone(),X,h+4.2+k*8.2,Z,sz-.29,8.21+rand()*.7,thickness+rand()*2.8,(alongZ?pi/2:0)+rand()*.109-.054,rand()*.094-.047,rand()*.101-.05)
     }
     u+=sz
    }
@@ -180,34 +180,52 @@ export function buildFarm(scene,materials,{height,road,decks}){
  }
  // Rusted farm pickup parked next to the plank shed.
  const x=380,z=364/K,y=height(x,z),paint=0x526e74
- box('steel',0x302d26,x,y+5,z,62,6,24)
- box('steel',paint,x,y+10,z,64,7,26)
- box('steel',0x203136,x+9,y+17,z,18,11,24)
- box('steel',0x8a9083,x+9,y+23,z,19,2,26)
+ const coach=(...args)=>put(cut,'steel',...args)
+ coach(0x302d26,x,y+5,z,62,6,24)
+ coach(paint,x,y+10,z,64,7,26)
+ coach(0x213236,x+9,y+17,z,18,11,24)
+ coach(0x768b89,x+8,y+22.6,z,20.5,2.46,27)
+ coach(0x839797,x+9,y+23.65,z,15,1.15,21)
+ coach(0x415557,x+17.9,y+17.7,z,1.12,9,22,0,0,.23)
+ for(const k of [-1,0,1])coach(paint,x+18,y+17.5,z+k*11,1.31,10.4,1.22,0,0,.23)
  box('wood',0x967e5b,x-16,y+13,z,26,1.5,22)
- box('steel',0x4a443d,x+32,y+9,z,1,6,16)
- box('steel',0xa89c80,x+33,y+5,z,2,2.5,28)
- box('steel',0x847663,x-32,y+5,z,2,2,27)
- box('steel',0x7b9394,x+24,y+13.9,z,13,1.8,18,0,0,-.08)
+ coach(0x302d24,x+32,y+9,z,1,6,16)
+ coach(0xbaa786,x+33,y+5,z,2,2.5,28)
+ coach(0x847663,x-32,y+5,z,2,2,27)
+ coach(0x647f82,x+24,y+13.9,z,15,2.63,20,0,0,-.08)
+ coach(0xadc1ba,x+24,y+15.3,z,14,.48,.62,0,0,-.08)
  for(let k=-4;k<=4;k++)box('steel',0xb3a594,x+32.8,y+9,z+k*1.5,.6,5.6,.56)
  for(const s of [-1,1]){
-  box('steel',0x718987,x+8,y+10,z+s*13,17,7,1)
-  box('steel',0xaaa79b,x+4,y+12,z+s*13.6,3,1,.6)
-  box('steel',paint,x+7,y+17,z+s*12.4,.84,10,1.5)
-  box('steel',0x51504a,x+15,y+16,z+s*14,.8,.8,5)
-  box('steel',0x3f5452,x+15,y+17,z+s*16,1,3,2)
-  box('plain',0xb33a1b,x-32,y+9,z+s*10,1.1,2.5,2.2)
-  for(let k=0;k<4;k++)box('wood',0xd1ab8c,x-28+k*8,y+16,z+s*12.5,1,7,1.7)
-  box('steel',paint,x-16,y+15,z+s*12,30,6,1.8)
-  box('plain',0xffda8f,x+32,y+11,z+s*10,1,3,4)
+  coach(0x718987,x+8,y+10,z+s*13,17,7,1)
+  coach(0xaaa79b,x+4,y+12,z+s*13.6,3,1,.6)
+  coach(paint,x+7,y+17,z+s*12.4,.84,10,1.5)
+  coach(0x51504a,x+15,y+16,z+s*14,.8,.8,5)
+  coach(0x3f5452,x+15,y+17,z+s*16,1,3,2)
+  coach(0xb33a1b,x-32,y+9,z+s*10,1.1,2.5,2.2)
+  for(let k=0;k<4;k++)box('wood',0xd1ab8c,x-29+k*8,y+17,z+s*12.8,1,8,1.7)
+  for(let k=0;k<2;k++)box('wood',0xcd986c,x-16,y+16+k*3.3,z+s*12,30,2.7,1.42)
+  coach(paint,x-16,y+13,z+s*12,30,3,1.8)
+  beam('steel',0xb39b74,x+32,y+11,z+s*10,4.55,2,4.55,0,0,pi/2)
+  beam('plain',0xffda8f,x+33.2,y+11,z+s*10,3.37,.62,3.37,0,0,pi/2)
   for(const k of [-1,1]){
    beam('plain',0x242522,x+k*21,y+6,z+s*12,12,5,12,0,pi/2)
    beam('steel',0x907653,x+k*21,y+6,z+s*14.6,6,1,6,0,pi/2)
    beam('steel',0x8b8d80,x+k*21,y+6,z+s*15.3,3,.8,3,0,pi/2)
-   box('steel',0x668689,x+k*21,y+12,z+s*13,15,1.45,5.5)
+   for(let a=-3;a<=3;a++){
+    const arc=a*.385
+    coach(0x668689,x+k*21+7.6*Math.sin(arc),y+6+7.6*Math.cos(arc),z+s*13,3.35,1.45,5.5,0,0,-arc)
+   }
    for(let a=0;a<16;a++)box('plain',0x373631,x+k*21+5.9*Math.cos(a*pi/8),y+6+5.9*Math.sin(a*pi/8),z+s*12,.7,1.5,5.3,0,0,a*pi/8)
-   box('steel',paint,x+9+k*8,y+17,z+s*12,1.5,11,1.4)
+   coach(paint,x+8+k*8,y+17,z+s*12,1.5,11,1.4)
   }
+ }
+ // Distinctive weathering around the waterline and clumps growing between the stones.
+ for(let j=0;j<460;j++){
+  const z=rand()*1180
+  if(decks.some(([c,w])=>Math.abs(c-z)<w/2+7))continue
+  const side=rand()>.5?1:-1,x=806+side*(41+rand()*7)
+  put(chunk,'rock',tint(rand()>.55?0xa1a332:0x74802e,.67),x,8.45,z,3+rand()*7,1+rand()*3,3+rand()*6,rand()*5)
+  if(j%3===0)put(chunk,'rock',tint(0x686532),806+side*37,-5,z,2.8,8,3+rand()*6,rand())
  }
  // Farm fence outside the movement limits.
  for(const [ax,az,along,len] of [[0,0,true,H/K],[1586,0,true,H/K],[0,0,false,1586],[0,H/K,false,1586]]){

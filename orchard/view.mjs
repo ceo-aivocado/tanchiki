@@ -1,26 +1,26 @@
 import * as T from '../vendor/three.module.js'
-import {buildTank,wall} from './armor.mjs?orchard3d'
+import {buildTank,wall} from './armor.mjs?harvest'
 import {W,H,K,dist,clamp,camera,offset,delta} from './battle.mjs?orchard3d'
-import {buildWorld,height,floorMatrix} from './land.mjs'
-import {daylight,lens} from './light.mjs'
+import {buildWorld,height,floorMatrix} from './land.mjs?harvest'
+import {daylight,lens} from './light.mjs?harvest'
 const TAU=2*Math.PI
 export async function createView(m){
  const canvas=document.querySelector('#world'),fx=document.querySelector('#fx'),g=fx.getContext('2d')
  const web=new T.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'high-performance'})
  const scene=new T.Scene(),cam=new T.OrthographicCamera(-400,400,225,-225,1,3000)
- const pitch=.766,slope=Math.sqrt(1-pitch*pitch),yaw=.408,C=Math.cos(yaw),S=Math.sin(yaw)
+ const pitch=.62,slope=Math.sqrt(1-pitch*pitch),yaw=.408,C=Math.cos(yaw),S=Math.sin(yaw)
  const mobile=matchMedia('(pointer:coarse)').matches
  const shadowSize=mobile?2048:3072
  web.shadowMap.enabled=true;web.shadowMap.type=T.PCFSoftShadowMap
- const sun=new T.DirectionalLight(0xffe0b0,4.24)
+ const sun=new T.DirectionalLight(0xffe0ad,5.15)
  sun.castShadow=true;sun.shadow.mapSize.set(shadowSize,shadowSize)
  Object.assign(sun.shadow.camera,{left:-1070,right:1070,top:960,bottom:-960,near:30,far:3800})
  sun.shadow.camera.updateProjectionMatrix()
  sun.shadow.bias=-.00012;sun.shadow.normalBias=.48
- sun.position.set(1770,1180,80);sun.target.position.set(793,0,590)
+ sun.position.set(1590,925,-213);sun.target.position.set(793,0,590)
  scene.background=new T.Color(0x8a9253)
  const ibl=web.extensions.has('EXT_color_buffer_float')
- scene.add(sun,sun.target,new T.HemisphereLight(0xe8f1ff,0xe0bd87,ibl?1.04:1.51))
+ scene.add(sun,sun.target,new T.HemisphereLight(0xe8f1ff,0xe0bd87,ibl?.81:1.26))
  if(ibl)daylight(web,scene)
  const draw=lens(web,scene,cam,mobile)
  const tick=await buildWorld(scene)
@@ -81,7 +81,17 @@ export async function createView(m){
   if(moved)debris.instanceMatrix.needsUpdate=true
  }
  const flash=new T.PointLight(0xffac46,0,150,1.5);scene.add(flash)
- const tracks=new T.InstancedMesh(new T.PlaneGeometry(4.5,7),new T.MeshBasicMaterial({color:0x301a09,transparent:true,opacity:.18,depthWrite:false}),1024)
+ // Each imprint carries the tread's two shoes and the narrow connecting rib.
+ const tread=document.createElement('canvas');tread.width=tread.height=64
+ const ink=tread.getContext('2d')
+ ink.fillStyle='#ffffff62';ink.fillRect(0,5,64,54)
+ ink.fillStyle='#ffffffeb'
+ for(const y of [7,36])ink.fillRect(9,y,42,21)
+ ink.fillRect(22,1,11,62)
+ const tracks=new T.InstancedMesh(new T.PlaneGeometry(5.6,8),new T.MeshBasicMaterial({
+  map:new T.CanvasTexture(tread),color:0x301a09,transparent:true,opacity:.41,depthWrite:false,
+  polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1
+ }),1024)
  tracks.count=0;tracks.frustumCulled=false;scene.add(tracks)
  const last=[null,null],lastAngle=[null,null]
  let tr=0,center,wide,high,scale,dpr,left,top,particles=[],shake=0,hurt=0,hit=0,alert=0,elapsed=0
@@ -165,7 +175,7 @@ export async function createView(m){
  function render(m,i,dt,menu=false,aimDistance=152,orbit=null){
   const u=m.units[i],v=m.units[1-i]
   const oldX=cx,oldY=cy
-  elapsed+=dt;tick(elapsed)
+  elapsed+=dt
   const target=menu?{x:650,y:441}:camera(u,wide*.7,high*.77)
   if(!center||menu||dist(center,target)>260||dt===0)center=target
   else for(const k of ['x','y'])center[k]+=(target[k]-center[k])*(1-Math.exp(-dt*7))
@@ -179,7 +189,7 @@ export async function createView(m){
   }
   left=cx-wide/2;top=cy-high/2
   if(orbit)orient(orbit.x,18,orbit.z,orbit.angle,orbit.k,wide/orbit.width)
-  else orient(cx,0,cy/K,yaw,menu?.683:pitch,menu?.97:1)
+  else orient(cx,0,cy/K,yaw,menu?.59:pitch,menu?.97:1)
   const dx=cx-oldX,dz=(cy-oldY)/K
   for(const p of particles){p.x+=dx-dx*C+dz*S;p.y+=dz*K-pitch*(dx*S+dz*C)}
   flash.intensity*=Math.exp(-dt*20);shake*=Math.exp(-dt*15)
@@ -216,6 +226,7 @@ export async function createView(m){
   const pos=screen(u,13)
   const deep=1450-slope*((u.x-cx)*S+(u.y-cy)*C/K)-pitch*height(u.x,u.y/K)
   focus.value.set((pos.x-left)*scale*dpr,(top+high-pos.y)*scale*dpr,menu||u.dead?0:(deep-1)/2999,1/(scale*dpr))
+  tick(elapsed,cam,sun)
   draw(menu)
   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,fx.width,fx.height)
   const s=dpr*scale

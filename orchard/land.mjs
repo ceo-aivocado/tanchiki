@@ -1,7 +1,7 @@
 import * as T from '../vendor/three.module.js'
 import {K,H,W,terrain,clamp} from './battle.mjs?orchard3d'
-import {buildFarm} from './farm.mjs'
-import {plant} from './plants.mjs'
+import {buildFarm} from './farm.mjs?harvest'
+import {plant} from './plants.mjs?harvest'
 
 // World measures are ~10 units/metre. All meshes use the same elevation function.
 const {sin,cos,abs,min,max,exp}=Math
@@ -63,7 +63,7 @@ function landscape(scene,mat){
  for(let i=0;i<p.count;i++){
   const x=p.getX(i),z=p.getZ(i),d=road(x,z)
   const noise=sin(x*.224+z*.372)+sin(x*.14-z*.127)*1.6+cos(z*.064+x*.059)*2.7
-  const q=d+noise,b=smooth((43-q)/21),rut=exp(-(((d-15)/5.2)**2))
+  const q=d+noise,b=smooth((43-q)/21),rut=exp(-(((d-15)/4.6)**2))
   const edge=smooth((abs(x-806)-45)/9)
   p.setY(i,natural(x,z)*(1-ramp(x,z))+5*ramp(x,z)-32*(1-edge)-.62*rut*edge+.12*noise*edge)
   u.setXY(i,x/157,-z/157)
@@ -85,14 +85,21 @@ function landscape(scene,mat){
   s.vertexShader='attribute vec2 wear;varying vec2 vWear;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vWear=wear;')
   s.fragmentShader='uniform sampler2D road;uniform sampler2D ridges;varying vec2 vWear;\n'+s.fragmentShader
   s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>',`
-   vec2 duv=vMapUv*1.55;
+   vec2 duv=vMapUv*1.21;
    vec3 lawn=texture2D(map,vMapUv).rgb;
    vec3 soil=texture2D(road,duv).rgb;
    float weight=smoothstep(.05,.91,vWear.x+clamp((soil.r-.11)*1.4,-.22,.24));
    float variation=texture2D(map,vMapUv*.25).g;
-   vec3 grass=lawn*vec3(.83,1.39,.54)*(.61+variation*2.9);
-   float tread=smoothstep(.32,.78,vWear.y+(soil.b-.1)*1.92);
-   vec3 grit=(soil*vec3(1.4,1.36,1.14)+vec3(.136,.089,.051))*(1.-.31*tread);
+   float moss=texture2D(map,vMapUv*2.5).g;
+   vec3 fineSoil=texture2D(road,duv*2.33).rgb;
+   vec3 grass=lawn*vec3(.76,1.08,.32)*(.38+variation*2.5+moss*1.83);
+   float tread=smoothstep(.19,.76,vWear.y+(soil.b-.1)*1.92);
+   float ruts=smoothstep(.44,.88,vWear.y+(.15-lawn.g)*.68);
+   vec3 grit=(mix(soil,fineSoil,.37)*vec3(1.38,1.22,1.05)+vec3(.083,.046,.024))*(1.-.56*tread+.4*ruts);
+   // Exposed gravel along two compacted wheel paths, softer in the verge.
+   float groove=smoothstep(.16,.56,vWear.y+fineSoil.g*.31);
+   grit+=vec3(.054,.032,.016)*weight*(1.-groove);
+   grit*=1.-.22*groove+.15*smoothstep(.64,.88,vWear.y);
    diffuseColor.rgb*=mix(grass,grit,weight);
   `).replace('#include <normal_fragment_maps>',`
    vec3 groupNormal=mix(texture2D(normalMap,vNormalMapUv).xyz,texture2D(ridges,duv).xyz,weight)*2.-1.;
@@ -129,5 +136,5 @@ export async function buildWorld(scene){
  const tick=waterway(scene)
  buildFarm(scene,mat,{height,road,decks})
  const breeze=plant(scene,{height,road,decks})
- return t=>{tick(t);breeze(t)}
+ return (t,cam,sun)=>{tick(t);breeze(t,cam,sun)}
 }

@@ -1,5 +1,5 @@
 import {create,step,dir,dist,clamp,delta,ROUND} from './battle.mjs?orchard3d'
-import {createView} from './view.mjs?orchard3d'
+import {createView} from './view.mjs?harvest'
 import {connect,invitation} from './room.mjs?orchard3d'
 const $=id=>document.getElementById(id),touch=matchMedia('(pointer:coarse),(hover:none)').matches
 let m=create(),view,state='menu',team=0,net=null
@@ -227,21 +227,31 @@ async function init(){
  const preview=create()
  Object.assign(preview.units[0],{x:656,y:562,a:-.81,gun:-.62})
  Object.assign(preview.units[1],{x:935,y:411,a:2.53,gun:2.56})
+ // The orchard view stages both vehicles near the farm for side-by-side inspection.
+ // Only preview coordinates change. Match spawns and the live simulation are untouched.
+ const bridgePose=preview.units.map(t=>({...t}))
+ const orchardPose=[{x:558,y:528,a:-1.07,gun:-1.05},{x:703,y:421,a:2.21,gun:2.38}]
  const places=[
   [766,545,.35,.63,715],[522,358,-.51,.54,447],
-  [1042,299,.74,.58,395],[656,562/.84,-.42,.47,248]
+  [1042,299,.74,.58,395],[656,562/.84,-.42,.47,248],
+  [665,535,.52,.54,811]
  ]
  let orbit=null,drag=null
  const paint=()=>{if(state==='menu')view.render(preview,team,0,true,152,orbit);else view.render(m,team,0,false,range)}
  const choose=i=>{
+  preview.units.forEach((t,j)=>Object.assign(t,(i===4?orchardPose:bridgePose)[j]))
   const [x,z,angle,k,width]=places[i]
   orbit={x,z,angle,k,width}
   for(const b of $('places').children)b.setAttribute('aria-pressed',String(+b.dataset.view===i))
   paint()
  }
  const zoom=f=>{if(orbit){orbit.width=clamp(orbit.width*f,184,890);paint()}}
- $('tour').onclick=()=>{$('menu').hidden=true;$('explore').hidden=false;choose(0)}
+ function inspect(i){
+  $('menu').hidden=true;$('explore').hidden=false;choose(i)
+ }
+ $('tour').onclick=()=>inspect(0)
  function leave(){
+  preview.units.forEach((t,j)=>Object.assign(t,bridgePose[j]))
   orbit=drag=null;$('explore').hidden=true;$('menu').hidden=false;paint()
  }
  $('back').onclick=leave
@@ -267,7 +277,10 @@ async function init(){
  $('play').textContent='Против бота';$('play').disabled=false
  if(invitation())online()
  else {$('duel').hidden=false;$('duel').onclick=online;$('tour').hidden=false}
- if(!net&&new URLSearchParams(location.search).get('view')==='3d')$('tour').click()
+ const preset=new URLSearchParams(location.search).get('view')
+ if(!net&&['3d','garden'].includes(preset)){
+  inspect(preset==='garden'?4:0)
+ }
  requestAnimationFrame(frame)
 }
 init().catch(e=>{$('message').textContent='Не удалось загрузить игровую сцену. '+e.message;$('play').textContent='Повторить';$('play').disabled=false;$('play').onclick=()=>location.reload();console.error(e)})

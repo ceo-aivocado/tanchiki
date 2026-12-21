@@ -43,15 +43,20 @@ export function lens(web,scene,cam,mobile){
      occ+=shade*(1.-smoothstep(9.,38.,max(abs(left),abs(right))));
      axis=mat2(.362,-.932,.932,.362)*axis;
     }
-    float edge=smoothstep(.35,.535,abs(tc.y-.5))*gain;
-    if(edge>.006){
-     vec2 a=px*edge*2.15;
-     c=mix(c,(texture2D(picture,tc+a).rgb+texture2D(picture,tc-a).rgb+
-       texture2D(picture,tc+vec2(a.x,-a.y)).rgb+texture2D(picture,tc+vec2(-a.x,a.y)).rgb)*.25,edge*.86);
+    // Tilted focal band, with a gradual falloff toward the foreground corners.
+    float edge=smoothstep(.307,.575,abs(tc.y-.5)+pow(abs(tc.x-.5)*2.,4.)*.079)*gain;
+    if(edge>.008){
+     vec2 a=px*edge*min(5.8,1.95*radius);
+     vec3 sum=c;
+     for(int j=0;j<10;j++){
+      float v=float(j)*2.4;
+      sum+=texture2D(picture,tc+a*vec2(cos(v),sin(v))*sqrt(float(j+1)*.1)).rgb;
+     }
+     c=mix(c,sum/11.,smoothstep(.0,.47,edge));
     }
-    c*=1.-occ*.083;
-    c*=1.16-.35*dot(tc-.5,tc-.5);
-    c=pow(max(c,vec3(0.)),vec3(.984,1.,1.01));
+    c*=1.-occ*.086;
+    c*=1.19-.49*dot(tc-.5,tc-.5);
+    c=pow(max(c,vec3(0.)),vec3(1.023,1.062,1.075));
     gl_FragColor=vec4(c,1.);
     #include <colorspace_fragment>
    }`
