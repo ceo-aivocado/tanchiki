@@ -250,32 +250,51 @@ export function buildTank(team){
  const gun=g.finish(lacquer());turret.add(gun);root.add(turret)
  return {root,turret,gun,animate}
 }
+// Rough fired clay has no lacquer. The light mortar bed stays recessed so
+// missing courses, broken corners and the top edge make a readable silhouette.
+let clay
+function terracotta(){
+ if(clay)return clay
+ const source=metal().map
+ clay=new T.MeshStandardMaterial({vertexColors:true,map:source,bumpMap:source,bumpScale:.85,roughness:.95})
+ return clay
+}
 export function wall(w){
- const [x,y,X,Y]=w.b,b=batch(),long=X-x>Y-y,len=long?X-x:(Y-y)/.84
+ const [x,y,X,Y]=w.b,b=batch(true),long=X-x>Y-y,len=long?X-x:(Y-y)/.84
  let seed=x*y
  const ran=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
- const palette=[0xaa5e3c,0x997358,0x9f4b2b,0xb16a48,0xb48368,0x874735,0xcc8b65]
- b.box(0x625340,0,6,0,len-3,12,14)
- for(let layer=0;layer<5;layer++)for(let j=0;j<2;j++){
-  let i=-len/2
-  while(i<len/2-.1){
-   const size=Math.min(len/2-i,6+ran()*4)
-   const c=palette[Math.floor(ran()*palette.length)]
-   if(size>1&&(layer<3||ran()>.11+(layer-3)*.21)){
-    const mid=i+size/2,z=(j-.5)*9+ran()-.5,h=2+layer*4
-    const tilt=ran()*.15-.075
-    b.box(c,mid,h,z,size-.24,3.68+ran()*.36,8.6+ran(),tilt,ran()*.08-.04,ran()*.14-.07)
-    if(layer>2&&ran()<.35)b.box(0xa89766,mid,h+2,z,2+ran()*4,.52,1.9,tilt,.19,0)
-    if(ran()>.58)b.box(0x77723c,mid,h+2,z,ran()*4,1,3,.04,ran())
+ const palette=[0x9c5431,0xb77552,0x9a5035,0xab6444,0xb48368,0x885239,0xb2754a]
+ // Bonded masonry, with a continuous damaged section rather than loose bricks in mid-air.
+ const breach=len*(ran()-.5)*.71
+ b.box(0x89735a,0,5,0,len-1,10,15.7)
+ for(let layer=0;layer<6;layer++){
+  const row=layer*3.35+1.7
+  for(let j=0;j<2;j++){
+   let i=-len/2
+   while(i<len/2-.1){
+    let size=i===-len/2&&(layer+j)%2?5:9+ran()*2.9
+    if(len/2-i<size+3)size=len/2-i
+    const mid=i+size/2,z=(j-.5)*8.59+ran()*.32-.16
+    const gap=Math.abs(mid-breach)
+    const last=gap<6?3:gap<15?4:5
+    if(layer<=last){
+     const tilt=(ran()-.5)*(layer===last?.17:.044)
+     const c=new T.Color(palette[Math.floor(ran()*palette.length)]).multiplyScalar(.82+ran()*.33)
+     b.box(c,mid,row,z,size-.16,3.21+ran()*.16,8.59+ran()*.26,tilt,(ran()-.5)*.056,(ran()-.5)*.061)
+     if(layer===last&&ran()<.52){
+      const moss=ran()>.55?0x778230:0x777836
+      for(let k=0;k<4;k++)b.add(new T.IcosahedronGeometry(.65+ran()*.84,0),moss,mid+(ran()-.5)*size*.74,row+1.25,z+(ran()-.5)*6,.2,ran(),.5)
+     }
+    }
+    i+=size
    }
-   i+=size
   }
  }
- for(let j=0;j<54;j++){
-  const u=(ran()-.5)*(len+9),v=(j%2?1:-1)*(9+ran()*5)
-  if(j%3)b.box(j%2?0x848037:0x626432,u,1.4,v,ran()*2+.5,ran()*6,.56,ran()-.5,ran()*2,ran()-.5)
-  else b.box(palette[j%7],u,.75,v,2+ran()*4,1+ran()*3,2+ran()*3,ran(),ran())
+ for(let j=0;j<56;j++){
+  const u=(ran()-.5)*(len+9),v=(j%2?1:-1)*(8+ran()*6)
+  if(j%3)b.box(j%2?0x848037:0x626432,u,1.4,v,ran()*1.4+.36,ran()*6,.41,ran()-.5,ran()*2,ran()-.5)
+  else b.add(new T.DodecahedronGeometry(.77+ran()*1.8,0),palette[j%7],u,.55,v,ran(),ran(),ran())
  }
- const o=b.finish(metal());o.rotation.y=long?0:Math.PI/2;o.position.set((x+X)/2,0,(y+Y)/1.68)
+ const o=b.finish(terracotta());o.rotation.y=long?0:Math.PI/2;o.position.set((x+X)/2,0,(y+Y)/1.68)
  return o
 }

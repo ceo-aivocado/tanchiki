@@ -1,8 +1,8 @@
 import * as T from '../vendor/three.module.js'
-import {buildTank,wall} from './armor.mjs?harvest'
+import {buildTank,wall} from './armor.mjs?sunlane'
 import {W,H,K,dist,clamp,camera,offset,delta} from './battle.mjs?orchard3d'
-import {buildWorld,height,floorMatrix} from './land.mjs?harvest'
-import {daylight,lens} from './light.mjs?harvest'
+import {buildWorld,height,floorMatrix} from './land.mjs?sunlane'
+import {daylight,lens} from './light.mjs?sunlane'
 const TAU=2*Math.PI
 export async function createView(m){
  const canvas=document.querySelector('#world'),fx=document.querySelector('#fx'),g=fx.getContext('2d')
@@ -12,18 +12,18 @@ export async function createView(m){
  const mobile=matchMedia('(pointer:coarse)').matches
  const shadowSize=mobile?2048:3072
  web.shadowMap.enabled=true;web.shadowMap.type=T.PCFSoftShadowMap
- const sun=new T.DirectionalLight(0xffe0ad,5.15)
+ const sun=new T.DirectionalLight(0xffe2b9,6.55)
  sun.castShadow=true;sun.shadow.mapSize.set(shadowSize,shadowSize)
  Object.assign(sun.shadow.camera,{left:-1070,right:1070,top:960,bottom:-960,near:30,far:3800})
  sun.shadow.camera.updateProjectionMatrix()
  sun.shadow.bias=-.00012;sun.shadow.normalBias=.48
- sun.position.set(1590,925,-213);sun.target.position.set(793,0,590)
+ sun.position.set(1540,825,-315);sun.target.position.set(793,0,590)
  scene.background=new T.Color(0x8a9253)
  const ibl=web.extensions.has('EXT_color_buffer_float')
- scene.add(sun,sun.target,new T.HemisphereLight(0xe8f1ff,0xe0bd87,ibl?.81:1.26))
- if(ibl)daylight(web,scene)
+ scene.add(sun,sun.target,new T.HemisphereLight(0xbfd2fe,0xe6b47b,ibl?.73:1.49))
+ const sky=ibl?daylight(web,scene):null
  const draw=lens(web,scene,cam,mobile)
- const tick=await buildWorld(scene)
+ const [tick]=await Promise.all([buildWorld(scene),sky])
  // Only foreground scenery between the camera and the player's own vehicle
  // fades. World collisions, shadows and the opponent's concealment remain.
  const focus={value:new T.Vector4(-100,-100,0,1)}

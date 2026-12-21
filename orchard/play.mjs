@@ -1,5 +1,5 @@
 import {create,step,dir,dist,clamp,delta,ROUND} from './battle.mjs?orchard3d'
-import {createView} from './view.mjs?harvest'
+import {createView} from './view.mjs?sunlane'
 import {connect,invitation} from './room.mjs?orchard3d'
 const $=id=>document.getElementById(id),touch=matchMedia('(pointer:coarse),(hover:none)').matches
 let m=create(),view,state='menu',team=0,net=null

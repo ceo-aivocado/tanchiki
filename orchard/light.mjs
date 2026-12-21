@@ -1,27 +1,31 @@
 import * as T from '../vendor/three.module.js'
 
-// Low-frequency radiance from sky, grass and the sunlit tree line. Used only
-// for reflections and indirect diffuse illumination, never drawn as scenery.
-export function daylight(web,scene){
- const W=256,H=128,data=new Float32Array(W*H*4)
- for(let j=0;j<H;j++)for(let i=0;i<W;i++){
-  const y=Math.sin(Math.PI*(j/H-.5)),x=i/W*2*Math.PI
-  const treeLine=.065+.055*Math.sin(x*9)+.044*Math.sin(x*21)+.018*Math.cos(x*48)
-  const c=y<0?[.38,.34,.19]:y<treeLine?[.12,.18,.054]:[1.3-y*.83,1.53-y*.71,1.7-y*.39]
-  const dot=Math.sqrt(1-y*y)*(.368*Math.cos(x-Math.PI)-.609*Math.sin(x-Math.PI))+.702*y
-  const haze=3*Math.pow(Math.max(0,dot),24)+17*Math.pow(Math.max(0,dot),330)
-  data.set([c[0]+haze,c[1]+haze*.87,c[2]+haze*.65,1],(j*W+i)*4)
- }
- const env=new T.DataTexture(data,W,H,T.RGBAFormat,T.FloatType)
- env.mapping=T.EquirectangularReflectionMapping;env.needsUpdate=true
- const gen=new T.PMREMGenerator(web),sky=gen.fromEquirectangular(env)
- scene.environment=sky.texture;scene.environmentIntensity=.48
- gen.dispose();env.dispose()
+import {RGBELoader} from './RGBELoader.mjs'
+
+// Outdoor radiance only. The HDR sky illuminates the 3D scene and is never
+// drawn behind it. Source: https://polyhaven.com/a/kloppenheim_06 (CC0).
+export async function daylight(web,scene){
+ const url=new URL('./surfaces/kloppenheim_06_1k.hdr',import.meta.url)
+ const gen=new T.PMREMGenerator(web)
+ try{
+  gen.compileEquirectangularShader()
+  const env=await new RGBELoader().loadAsync(url.href)
+  env.mapping=T.EquirectangularReflectionMapping
+  scene.environment=gen.fromEquirectangular(env).texture
+  scene.environmentRotation.y=1.52
+  scene.environmentIntensity=.47
+  env.dispose()
+ }catch(error){
+  console.warn('Sky reflections unavailable',error)
+  scene.add(new T.HemisphereLight(0xfff5e5,0xd3b481,.52))
+ }finally{gen.dispose()}
 }
 // Depth-aware contact shadows and very light lens falloff. The central play
 // area is always rendered at full resolution. Labels are composed afterwards.
 export function lens(web,scene,cam,mobile){
- const target=new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1),samples:mobile?0:2})
+ const hdr=web.extensions.has('EXT_color_buffer_float')
+ const target=new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1),
+  type:hdr?T.HalfFloatType:T.UnsignedByteType,samples:mobile?0:2})
  const film=new T.Scene(),ortho=new T.OrthographicCamera(-1,1,1,-1,0,2)
  const u={picture:{value:target.texture},depth:{value:target.depthTexture},px:{value:new T.Vector2()},radius:{value:1},gain:{value:1}}
  const mat=new T.ShaderMaterial({
@@ -33,12 +37,15 @@ export function lens(web,scene,cam,mobile){
    void main(){
     vec3 c=texture2D(picture,tc).rgb;
     float eye=z(tc),occ=0.;
+    vec3 halation=vec3(0.);
     float angle=6.283*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
     vec2 axis=vec2(cos(angle),sin(angle));
     for(int j=0;j<5;j++){
      float d=1.35+float(j)*1.55;
      vec2 off=px*axis*d*radius;
      float left=eye-z(tc-off),right=eye-z(tc+off);
+     vec3 bright=texture2D(picture,tc+off*1.18).rgb;
+     halation+=min(vec3(1.35),max(bright-vec3(.56,.5,.44),vec3(0.)));
      float shade=smoothstep(.3,4.,left+right);
      occ+=shade*(1.-smoothstep(9.,38.,max(abs(left),abs(right))));
      axis=mat2(.362,-.932,.932,.362)*axis;
@@ -54,9 +61,15 @@ export function lens(web,scene,cam,mobile){
      }
      c=mix(c,sum/11.,smoothstep(.0,.47,edge));
     }
-    c*=1.-occ*.086;
-    c*=1.19-.49*dot(tc-.5,tc-.5);
-    c=pow(max(c,vec3(0.)),vec3(1.023,1.062,1.075));
+    // Keep small sun glints while compressing the brightest sky reflections.
+    c*=1.-occ*.093;
+    c*=1.14-.42*dot(tc-.5,tc-.5);
+    c+=halation*vec3(.052,.043,.032);
+    // A little aerial perspective on the furthest rows of trees.
+    c=mix(c,vec3(.79,.654,.466),.044*smoothstep(1500.,1825.,eye));
+    vec3 excess=max(c-.61,vec3(0.));
+    c=min(c,vec3(.61))+excess/(1.+excess*2.42);
+    c=pow(max(c,vec3(0.)),vec3(1.015,1.035,1.051));
     gl_FragColor=vec4(c,1.);
     #include <colorspace_fragment>
    }`

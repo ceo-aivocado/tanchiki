@@ -251,6 +251,34 @@ export function plant(scene,{height,road,decks}){
    for(let k=0;k<3;k++)patch(x+12*r()-6,z+12*r()-6,size*(roses?1.23:.88),roses)
   }
  }
+ // Ivy fans over the crest and trails down the sides of intact boundary walls.
+ const ivy=sprig()
+ for(let n=0;n<6;n++){
+  let start=vec((r()-.5)*12,0,-4-r()*6)
+  const length=6+Math.floor(5*r())
+  for(let k=0;k<length;k++){
+   const end=vec(start.x+(r()-.5)*4.1,k<3?.9:1-(k-2)*1.83,k<3?start.z+3.2:.8+r()*1.4)
+   ivy.stem(start,end,.28,.21,c.setHex(0x4c5725),3)
+   for(let m=0;m<3;m++){
+    ivy.leaf(end,(m===1?PI:0)+r()*.71,1.8+r()*2.65,1.21+r()*.64,(r()-.61)*3.6,c.setHex(shades[Math.floor(r()*7)]))
+   }
+   start=end
+  }
+ }
+ const climbers=group(ivy.finish(),leafMat,'Trailing ivy',true)
+ for(const [index,b] of terrain.entries()){
+  if(index<9||index>19||index===12)continue
+  const [l,a,h,e]=b
+  const along=e-a>h-l,length=along?(e-a)/K:h-l
+  for(let at=20;at<length-11;at+=26+r()*27){
+   const x=along?h:l+at,z=along?a/K+at:e/K
+   const mid=at-length*.5
+   const drop=cos(mid*.093+(l+h)*.0085+(a+e)*.016/K)>.67?4.4:0
+   climbers.add(x,height(x,z)+22.6-drop,z,.66+r()*.57,along?PI*.5:0,0xdbed87)
+   plantBush(x,z+4,.74)
+  }
+ }
+ climbers.flush()
  for(const q of [fruit,stone,blooms,tufts,shrubs,pads,flowers])q.flush()
  // A tree outside the viewport can still shade the ground inside it.
  // Extend each tile's bounds along the actual sun ray down to canal level.
